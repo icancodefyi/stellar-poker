@@ -18,9 +18,9 @@ export default function WalletConnect() {
     return (
       <div className="wallet-container">
         <div className="wallet-card">
-          <div className="wallet-icon">⏳</div>
-          <h3>Checking Wallet...</h3>
-          <p>Detecting Freighter extension</p>
+          <div className="wallet-icon">🎰</div>
+          <h3>Checking the Table...</h3>
+          <p>Detecting your wallet</p>
         </div>
       </div>
     );
@@ -30,16 +30,16 @@ export default function WalletConnect() {
     return (
       <div className="wallet-container">
         <div className="wallet-card wallet-error">
-          <div className="wallet-icon">🦊</div>
-          <h3>Freighter Not Found</h3>
-          <p>Install the Freighter browser extension to connect your wallet.</p>
+          <div className="wallet-icon">🔒</div>
+          <h3>Wallet Not Found</h3>
+          <p>Install Freighter to take a seat at the table</p>
           <a
             href="https://freighter.app/"
             target="_blank"
             rel="noopener noreferrer"
             className="wallet-btn wallet-btn-primary"
           >
-            Install Freighter
+            Get Freighter
           </a>
         </div>
       </div>
@@ -53,19 +53,19 @@ export default function WalletConnect() {
           <div className="wallet-header">
             <div className="wallet-status">
               <span className="status-dot connected"></span>
-              <span className="status-text">Connected</span>
+              <span className="status-text">At the Table</span>
             </div>
             <span className="network-badge">{network}</span>
           </div>
 
           <div className="wallet-info">
             <div className="wallet-address">
-              <label>Address</label>
+              <label>Your Seat</label>
               <code>{address}</code>
             </div>
 
             <div className="wallet-balance">
-              <label>Balance</label>
+              <label>Stack</label>
               <div className="balance-value">
                 <span className="amount">{balance || '0'}</span>
                 <span className="currency">XLM</span>
@@ -77,7 +77,7 @@ export default function WalletConnect() {
             className="wallet-btn wallet-btn-secondary"
             onClick={disconnect}
           >
-            Disconnect
+            Leave Table
           </button>
         </div>
       </div>
@@ -87,9 +87,9 @@ export default function WalletConnect() {
   return (
     <div className="wallet-container">
       <div className="wallet-card">
-        <div className="wallet-icon">💳</div>
-        <h3>Connect Your Wallet</h3>
-        <p>Connect your Freighter wallet to start playing</p>
+        <div className="wallet-icon">🃏</div>
+        <h3>Take a Seat</h3>
+        <p>Connect your wallet to enter the arena</p>
 
         {error && <div className="wallet-error-msg">{error}</div>}
 
@@ -98,7 +98,7 @@ export default function WalletConnect() {
           onClick={connect}
           disabled={isConnecting}
         >
-          {isConnecting ? 'Connecting...' : 'Connect Freighter'}
+          {isConnecting ? 'Connecting...' : 'Buy In'}
         </button>
       </div>
     </div>
