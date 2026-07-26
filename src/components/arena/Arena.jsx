@@ -1,10 +1,20 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { getAIDecision } from '../../lib/aiEngine';
 import { AI_MODELS } from '../../lib/aiConfig';
-import { createGame, joinGame, placeBet, fold as foldContract, advancePhase, distributePot, getContractId } from '../../lib/stellar';
+import {
+  createGame,
+  placeBet,
+  foldAgent,
+  advancePhase,
+  distributePot,
+  getTxCount,
+  getTx,
+  getContractId,
+  TX_TYPES,
+} from '../../lib/stellar';
 import './Arena.css';
 
-const INITIAL_POT = 100;
+const INITIAL_BALANCE = 100;
 const SMALL_BLIND = 5;
 const BIG_BLIND = 10;
 
@@ -41,6 +51,18 @@ function LogEntry({ entry }) {
   );
 }
 
+function TxEntry({ tx }) {
+  const ts = tx.timestamp ? new Date(tx.timestamp * 1000).toLocaleTimeString('en-US', { hour12: false }) : '';
+  return (
+    <div className="tx-entry">
+      <span className="tx-type">{TX_TYPES[tx.tx_type] || 'TX'}</span>
+      <span className="tx-desc">{tx.description}</span>
+      <span className="tx-amount">{tx.amount ? `${tx.amount / 10000000} XLM` : ''}</span>
+      <span className="tx-time">{ts}</span>
+    </div>
+  );
+}
+
 export default function Arena({ ai, wallet }) {
   const [gameStarted, setGameStarted] = useState(false);
   const [deck, setDeck] = useState([]);
@@ -48,8 +70,8 @@ export default function Arena({ ai, wallet }) {
   const [aiHand, setAiHand] = useState([]);
   const [communityCards, setCommunityCards] = useState([]);
   const [pot, setPot] = useState(0);
-  const [playerChips, setPlayerChips] = useState(INITIAL_POT);
-  const [aiChips, setAiChips] = useState(INITIAL_POT);
+  const [playerChips, setPlayerChips] = useState(INITIAL_BALANCE);
+  const [aiChips, setAiChips] = useState(INITIAL_BALANCE);
   const [phase, setPhase] = useState('idle');
   const [message, setMessage] = useState('');
   const [showdown, setShowdown] = useState(false);
@@ -60,18 +82,23 @@ export default function Arena({ ai, wallet }) {
   const [mode, setMode] = useState(null);
   const [contractGameId, setContractGameId] = useState(null);
   const [txPending, setTxPending] = useState(false);
+  const [agent1Id, setAgent1Id] = useState(null);
+  const [agent2Id, setAgent2Id] = useState(null);
+  const [txHistory, setTxHistory] = useState([]);
   const logRef = useRef(null);
-  const gameRef = useRef({});
+  const txRef = useRef(null);
 
   const addLog = useCallback((entry) => {
     setLogEntries(prev => [...prev, { ...entry, ts: Date.now() }]);
   }, []);
 
   useEffect(() => {
-    if (logRef.current) {
-      logRef.current.scrollTop = logRef.current.scrollHeight;
-    }
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logEntries]);
+
+  useEffect(() => {
+    if (txRef.current) txRef.current.scrollTop = txRef.current.scrollHeight;
+  }, [txHistory]);
 
   const logPhase = (name) => addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: name.toUpperCase() });
   const logPlayer = (action, detail) => addLog({ type: 'player', icon: '🎯', label: 'YOU', action: action.toUpperCase(), detail });
@@ -92,6 +119,21 @@ export default function Arena({ ai, wallet }) {
     detail,
   });
 
+  const fetchTxHistory = useCallback(async () => {
+    try {
+      const count = await getTxCount();
+      const txs = [];
+      const start = Math.max(0, Number(count) - 20);
+      for (let i = start; i < Number(count); i++) {
+        try {
+          const tx = await getTx(i);
+          if (tx) txs.push(tx);
+        } catch {}
+      }
+      setTxHistory(txs.reverse());
+    } catch {}
+  }, []);
+
   const evaluateWinner = (pHand, aHand, commCards) => {
     const pScore = [...pHand, ...commCards].reduce((s, c) => s + RANKS.indexOf(c.rank), 0);
     const aScore = [...aHand, ...commCards].reduce((s, c) => s + RANKS.indexOf(c.rank), 0);
@@ -106,39 +148,100 @@ export default function Arena({ ai, wallet }) {
     setAiHand([newDeck[2], newDeck[3]]);
     setCommunityCards([]);
     setPot(SMALL_BLIND + BIG_BLIND);
-    setPlayerChips(INITIAL_POT - SMALL_BLIND);
-    setAiChips(INITIAL_POT - BIG_BLIND);
+    setPlayerChips(INITIAL_BALANCE - SMALL_BLIND);
+    setAiChips(INITIAL_BALANCE - BIG_BLIND);
     setPhase('preflop');
     setShowdown(false);
     setWinner(null);
     setLogEntries([]);
     setGameStarted(true);
     setIsAIThinking(false);
+    setTxHistory([]);
 
-    addLog({ type: 'system', icon: '🎰', label: 'SYSTEM', action: `${gameMode === 'ai-vs-ai' ? 'AI vs AI' : 'Player vs AI'} match started`, detail: `Buy-in: ${INITIAL_POT} XLM · Blinds: ${SMALL_BLIND}/${BIG_BLIND}` });
+    addLog({ type: 'system', icon: '🎰', label: 'SYSTEM', action: `${gameMode === 'ai-vs-ai' ? 'AI vs AI' : 'Player vs AI'} match started`, detail: `Buy-in: ${INITIAL_BALANCE} XLM · Blinds: ${SMALL_BLIND}/${BIG_BLIND}` });
     addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Cards dealt', detail: `P1: ${cardStr(newDeck[0])}, ${cardStr(newDeck[1])} · P2: ${cardStr(newDeck[2])}, ${cardStr(newDeck[3])}` });
     logPhase('preflop');
 
-    // Create game on-chain
     try {
       setTxPending(true);
-      logChain('Creating game...', `Contract: ${getContractId().slice(0, 12)}...`);
-      const txResult = await createGame(INITIAL_POT * 10000000);
+      logChain('Creating game on-chain...', `Contract: ${getContractId().slice(0, 12)}...`);
+      const txResult = await createGame(INITIAL_BALANCE * 10000000);
       logChain('Game created on-chain', `TX: ${txResult.hash?.slice(0, 16)}...`);
       setContractGameId(0);
+      setAgent1Id(0);
+      setAgent2Id(1);
+      setAgent1Balance(INITIAL_BALANCE);
+      setAgent2Balance(INITIAL_BALANCE);
     } catch (err) {
       logChain('TX failed (demo mode)', err.message?.slice(0, 60));
       setContractGameId(0);
+      setAgent1Id(0);
+      setAgent2Id(1);
     } finally {
       setTxPending(false);
     }
 
     if (gameMode === 'ai-vs-ai') {
-      runAIVsAI(newDeck, [newDeck[0], newDeck[1]], [newDeck[2], newDeck[3]], [], SMALL_BLIND + BIG_BLIND, INITIAL_POT - SMALL_BLIND, INITIAL_POT - BIG_BLIND, 'preflop');
+      runAIVsAI(newDeck, [newDeck[0], newDeck[1]], [newDeck[2], newDeck[3]], [], SMALL_BLIND + BIG_BLIND, INITIAL_BALANCE - SMALL_BLIND, INITIAL_BALANCE - BIG_BLIND, 'preflop');
     } else {
       setMessage('Your move');
     }
-  }, [selectedModel, addLog]);
+  }, [selectedModel, addLog, logChain]);
+
+  const placeOnChainBet = async (agentId, amount) => {
+    try {
+      setTxPending(true);
+      logChain('Placing bet on-chain...', `${amount} XLM`);
+      await placeBet(0, agentId, amount * 10000000);
+      logChain('Bet confirmed on-chain', `TX confirmed`);
+      return true;
+    } catch (err) {
+      logChain('Bet TX failed (demo mode)', err.message?.slice(0, 60));
+      return false;
+    } finally {
+      setTxPending(false);
+    }
+  };
+
+  const foldOnChain = async (agentId) => {
+    try {
+      setTxPending(true);
+      logChain('Recording fold on-chain...', '');
+      await foldAgent(0, agentId);
+      logChain('Fold recorded on-chain', `TX confirmed`);
+    } catch (err) {
+      logChain('Fold TX failed (demo mode)', err.message?.slice(0, 60));
+    } finally {
+      setTxPending(false);
+    }
+  };
+
+  const distributeOnChain = async (winnerId) => {
+    try {
+      setTxPending(true);
+      logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
+      await distributePot(0, winnerId);
+      logChain('Pot distributed on-chain', `TX confirmed`);
+      fetchTxHistory();
+    } catch (err) {
+      logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
+    } finally {
+      setTxPending(false);
+    }
+  };
+
+  const advanceOnChain = async () => {
+    try {
+      setTxPending(true);
+      logChain('Advancing phase on-chain...', `${phase} → next`);
+      await advancePhase(0);
+      logChain('Phase advanced on-chain', `TX confirmed`);
+    } catch (err) {
+      logChain('Advance TX failed (demo mode)', err.message?.slice(0, 60));
+    } finally {
+      setTxPending(false);
+    }
+  };
 
   const runAIVsAI = async (currentDeck, pHand, aHand, currentComm, currentPot, pChips, aChips, currentPhase) => {
     const modelId = selectedModel;
@@ -157,40 +260,17 @@ export default function Arena({ ai, wallet }) {
       const raise2 = decision2.action === 'raise' ? `+${decision2.amount} XLM` : '';
       logAI(modelId, decision2.action, raise2, decision2.latencyMs, decision2.raw);
 
-      // Place bet on-chain
       if (decision2.action !== 'fold') {
         const betAmount = decision2.action === 'raise' ? decision2.amount : BIG_BLIND;
-        try {
-          setTxPending(true);
-          logChain('Placing bet on-chain...', `${betAmount / 10000000} XLM`);
-          await placeBet(0, betAmount * 10000000);
-          logChain('Bet confirmed on-chain', `TX confirmed`);
-        } catch (err) {
-          logChain('Bet TX failed (demo mode)', err.message?.slice(0, 60));
-        } finally {
-          setTxPending(false);
-        }
+        await placeOnChainBet(1, betAmount);
       }
 
       if (decision2.action === 'fold') {
         setWinner('player');
         setPlayerChips(pC + pot);
-        setPot(pot);
         setMessage('Player 1 wins! Player 2 folded.');
         addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'GAME OVER', detail: `Player 1 wins ${pot} XLM — Player 2 folded` });
-
-        // Distribute pot on-chain
-        try {
-          setTxPending(true);
-          logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
-          await distributePot(0, wallet?.address || 'GAAAAAAA');
-          logChain('Pot distributed on-chain', `TX confirmed`);
-        } catch (err) {
-          logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
-        } finally {
-          setTxPending(false);
-        }
-
+        await distributeOnChain(0);
         setIsAIThinking(false);
         return;
       }
@@ -213,36 +293,15 @@ export default function Arena({ ai, wallet }) {
 
       if (decision1.action !== 'fold') {
         const betAmount = decision1.action === 'raise' ? decision1.amount : BIG_BLIND;
-        try {
-          setTxPending(true);
-          logChain('Placing bet on-chain...', `${betAmount / 10000000} XLM`);
-          await placeBet(0, betAmount * 10000000);
-          logChain('Bet confirmed on-chain', `TX confirmed`);
-        } catch (err) {
-          logChain('Bet TX failed (demo mode)', err.message?.slice(0, 60));
-        } finally {
-          setTxPending(false);
-        }
+        await placeOnChainBet(0, betAmount);
       }
 
       if (decision1.action === 'fold') {
         setWinner('ai');
         setAiChips(aC + pot);
-        setPot(pot);
         setMessage('Player 2 wins! Player 1 folded.');
         addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'GAME OVER', detail: `Player 2 wins ${pot} XLM — Player 1 folded` });
-
-        try {
-          setTxPending(true);
-          logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
-          await distributePot(0, wallet?.address || 'GAAAAAAA');
-          logChain('Pot distributed on-chain', `TX confirmed`);
-        } catch (err) {
-          logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
-        } finally {
-          setTxPending(false);
-        }
-
+        await distributeOnChain(1);
         setIsAIThinking(false);
         return;
       }
@@ -257,18 +316,7 @@ export default function Arena({ ai, wallet }) {
 
       setIsAIThinking(false);
       setMessage('Dealing...');
-
-      // Advance phase on-chain
-      try {
-        setTxPending(true);
-        logChain('Advancing phase on-chain...', `${ph} → next`);
-        await advancePhase(0);
-        logChain('Phase advanced on-chain', `TX confirmed`);
-      } catch (err) {
-        logChain('Advance TX failed (demo mode)', err.message?.slice(0, 60));
-      } finally {
-        setTxPending(false);
-      }
+      await advanceOnChain();
 
       const newComm = [...comm];
       let nextPhase = ph;
@@ -304,10 +352,12 @@ export default function Arena({ ai, wallet }) {
           setPlayerChips(pC + pot);
           setMessage('Player 1 wins!');
           addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Player 1 wins ${pot} XLM!` });
+          await distributeOnChain(0);
         } else if (result === 'ai') {
           setAiChips(aC + pot);
           setMessage('Player 2 wins!');
           addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Player 2 wins ${pot} XLM` });
+          await distributeOnChain(1);
         } else {
           setPlayerChips(pC + pot / 2);
           setAiChips(aC + pot / 2);
@@ -316,18 +366,6 @@ export default function Arena({ ai, wallet }) {
         }
         addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Player 1 hand', detail: pHand.map(cardStr).join(' ') });
         addLog({ type: 'system', icon: '🤖', label: 'SYSTEM', action: 'Player 2 hand', detail: aHand.map(cardStr).join(' ') });
-
-        // Distribute pot on-chain at showdown
-        try {
-          setTxPending(true);
-          logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
-          await distributePot(0, wallet?.address || 'GAAAAAAA');
-          logChain('Pot distributed on-chain', `TX confirmed`);
-        } catch (err) {
-          logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
-        } finally {
-          setTxPending(false);
-        }
       }
 
       await wait(300);
@@ -347,35 +385,13 @@ export default function Arena({ ai, wallet }) {
       setAiChips(prev => prev + pot);
       setMessage(`${ai?.name || 'Opponent'} wins! You folded.`);
       addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'GAME OVER', detail: `${ai?.name || 'Opponent'} wins — you folded` });
-
-      // Fold on-chain
-      try {
-        setTxPending(true);
-        logChain('Recording fold on-chain...', '');
-        await foldContract(0);
-        logChain('Fold recorded on-chain', `TX confirmed`);
-      } catch (err) {
-        logChain('Fold TX failed (demo mode)', err.message?.slice(0, 60));
-      } finally {
-        setTxPending(false);
-      }
+      await foldOnChain(0);
       return;
     }
 
     setPlayerChips(prev => prev - raiseAmount);
     setPot(prev => prev + raiseAmount);
-
-    // Place bet on-chain
-    try {
-      setTxPending(true);
-      logChain('Placing bet on-chain...', `${raiseAmount || BIG_BLIND} XLM`);
-      await placeBet(0, (raiseAmount || BIG_BLIND) * 10000000);
-      logChain('Bet confirmed on-chain', `TX confirmed`);
-    } catch (err) {
-      logChain('Bet TX failed (demo mode)', err.message?.slice(0, 60));
-    } finally {
-      setTxPending(false);
-    }
+    await placeOnChainBet(0, raiseAmount || BIG_BLIND);
 
     setIsAIThinking(true);
     setMessage(`${ai?.name || 'AI'} is thinking...`);
@@ -395,19 +411,9 @@ export default function Arena({ ai, wallet }) {
     const raiseInfo = aiDecision.action === 'raise' ? `+${aiDecision.amount} XLM` : '';
     logAI(selectedModel, aiDecision.action, raiseInfo, aiDecision.latencyMs, aiDecision.raw);
 
-    // AI places bet on-chain
     if (aiDecision.action !== 'fold') {
       const aiBetAmount = aiDecision.action === 'raise' ? aiDecision.amount : BIG_BLIND;
-      try {
-        setTxPending(true);
-        logChain('AI placing bet on-chain...', `${aiBetAmount} XLM`);
-        await placeBet(0, aiBetAmount * 10000000);
-        logChain('AI bet confirmed on-chain', `TX confirmed`);
-      } catch (err) {
-        logChain('AI Bet TX failed (demo mode)', err.message?.slice(0, 60));
-      } finally {
-        setTxPending(false);
-      }
+      await placeOnChainBet(1, aiBetAmount);
     }
 
     if (aiDecision.action === 'fold') {
@@ -427,17 +433,7 @@ export default function Arena({ ai, wallet }) {
     setIsAIThinking(false);
     await wait(500);
 
-    // Advance phase on-chain
-    try {
-      setTxPending(true);
-      logChain('Advancing phase on-chain...', `${phase} → next`);
-      await advancePhase(0);
-      logChain('Phase advanced on-chain', `TX confirmed`);
-    } catch (err) {
-      logChain('Advance TX failed (demo mode)', err.message?.slice(0, 60));
-    } finally {
-      setTxPending(false);
-    }
+    await advanceOnChain();
 
     setDeck(prev => {
       const newDeck = [...prev];
@@ -468,10 +464,12 @@ export default function Arena({ ai, wallet }) {
           setPlayerChips(prev => prev + pot);
           setMessage('You win!');
           addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'SHOWDOWN', detail: `You win ${pot} XLM!` });
+          distributeOnChain(0);
         } else if (result === 'ai') {
           setAiChips(prev => prev + pot);
           setMessage('Opponent wins!');
           addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Opponent wins ${pot} XLM` });
+          distributeOnChain(1);
         } else {
           setPlayerChips(prev => prev + pot / 2);
           setAiChips(prev => prev + pot / 2);
@@ -480,21 +478,6 @@ export default function Arena({ ai, wallet }) {
         }
         addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Your hand', detail: playerHand.map(cardStr).join(' ') });
         addLog({ type: 'system', icon: '🤖', label: 'SYSTEM', action: 'Opponent hand', detail: aiHand.map(cardStr).join(' ') });
-
-        // Distribute pot at showdown
-        (async () => {
-          try {
-            setTxPending(true);
-            logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
-            await distributePot(0, wallet?.address || 'GAAAAAAA');
-            logChain('Pot distributed on-chain', `TX confirmed`);
-          } catch (err) {
-            logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
-          } finally {
-            setTxPending(false);
-          }
-        })();
-
         return newDeck;
       }
 
@@ -534,16 +517,16 @@ export default function Arena({ ai, wallet }) {
         </div>
 
         <div className="lobby-details">
-          <span>Buy-in: {INITIAL_POT} XLM</span>
+          <span>Buy-in: {INITIAL_BALANCE} XLM</span>
           <span>Blinds: {SMALL_BLIND}/{BIG_BLIND}</span>
         </div>
 
         <div className="mode-buttons">
           <button className="arena-btn" onClick={() => startGame('player-vs-ai')}>
-            🎮 You vs AI
+            You vs AI
           </button>
           <button className="arena-btn ai-vs-ai-btn" onClick={() => startGame('ai-vs-ai')}>
-            🤖 AI vs AI
+            AI vs AI
           </button>
         </div>
       </div>
@@ -560,6 +543,7 @@ export default function Arena({ ai, wallet }) {
                 {mode === 'ai-vs-ai' ? `🤖 Player 2 (${AI_MODELS[selectedModel]?.name})` : `🤖 ${AI_MODELS[selectedModel]?.name || 'AI'}`}
               </span>
               <span className="player-chips">{aiChips} XLM</span>
+              <span className="agent-id">Agent #{agent2Id}</span>
             </div>
             <div className="hand-cards">
               {aiHand.map((card, i) => (
@@ -604,12 +588,13 @@ export default function Arena({ ai, wallet }) {
                 {mode === 'ai-vs-ai' ? `🤖 Player 1 (${AI_MODELS[selectedModel]?.name})` : (ai?.name || 'Your AI')}
               </span>
               <span className="player-chips">{playerChips} XLM</span>
+              <span className="agent-id">Agent #{agent1Id}</span>
             </div>
           </div>
 
           <div className="game-message">
             {isAIThinking && <span className="thinking-dot">●</span>}
-            {txPending && <span className="tx-pending">⛓️</span>}
+            {txPending && <span className="tx-pending">⛓</span>}
             {' '}{message}
           </div>
 
@@ -647,9 +632,9 @@ export default function Arena({ ai, wallet }) {
       </div>
 
       <div className="log-panel">
-        <div className="log-panel-header">
-          <span className="log-panel-title">Game Log</span>
-          <span className="log-panel-count">{logEntries.length} events</span>
+        <div className="log-panel-tabs">
+          <button className="log-tab active">Game Log</button>
+          <button className="log-tab" onClick={fetchTxHistory}>Chain TXs</button>
         </div>
         <div className="log-panel-body" ref={logRef}>
           {logEntries.length === 0 && (
@@ -658,6 +643,20 @@ export default function Arena({ ai, wallet }) {
           {logEntries.map((entry, i) => (
             <LogEntry key={i} entry={entry} />
           ))}
+        </div>
+        <div className="tx-panel" ref={txRef}>
+          <div className="tx-panel-header">
+            <span className="tx-panel-title">Chain Transactions</span>
+            <span className="tx-panel-count">{txHistory.length}</span>
+          </div>
+          <div className="tx-panel-body">
+            {txHistory.length === 0 && (
+              <div className="log-empty">No on-chain transactions yet.</div>
+            )}
+            {txHistory.map((tx, i) => (
+              <TxEntry key={i} tx={tx} />
+            ))}
+          </div>
         </div>
       </div>
     </div>

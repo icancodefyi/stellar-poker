@@ -277,6 +277,137 @@
   padding: 18px 24px;
 }
 
+/* ─── Deposit Section ─── */
+.deposit-section {
+  margin-bottom: 28px;
+}
+
+.deposit-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 28px;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.deposit-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 16px;
+  font-weight: 500;
+}
+
+.deposit-input-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.deposit-input {
+  width: 120px;
+  padding: 12px 16px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  color: var(--gold);
+  font-size: 28px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+
+.deposit-input:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 20px rgba(212, 168, 67, 0.15);
+}
+
+.deposit-input::-webkit-inner-spin-button,
+.deposit-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
+
+.deposit-unit {
+  font-size: 16px;
+  color: var(--text-dim);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.deposit-presets {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.preset-btn {
+  padding: 8px 20px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.preset-btn:hover {
+  border-color: var(--gold-dim);
+  color: var(--gold);
+}
+
+.preset-btn.active {
+  border-color: var(--gold);
+  background: rgba(212, 168, 67, 0.1);
+  color: var(--gold);
+}
+
+.deposit-info {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.info-row:last-child {
+  border-bottom: none;
+}
+
+.info-row span:first-child {
+  color: var(--text-dim);
+}
+
+.info-value {
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.info-row.highlight .info-value {
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.deploy-model {
+  flex: 1;
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 640px) {
   .archetype-grid {
