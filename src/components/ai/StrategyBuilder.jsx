@@ -94,7 +94,7 @@ export default function StrategyBuilder({ onComplete }) {
     try {
       const result = await createAgent(aiName.trim(), selected.model, depositAmount * 10000000);
       setTxHash(result.hash);
-      onComplete({
+      const agentData = {
         name: aiName.trim(),
         archetype: selected.id,
         archetypeName: selected.name,
@@ -103,7 +103,8 @@ export default function StrategyBuilder({ onComplete }) {
         deposit: depositAmount,
         txHash: result.hash,
         agentId: result.agentId,
-      });
+      };
+      if (onComplete) onComplete(agentData);
     } catch (err) {
       setDeployError(err.message || 'Transaction failed');
     } finally {

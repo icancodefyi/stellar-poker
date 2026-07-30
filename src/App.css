@@ -53,7 +53,7 @@
 }
 
 .nav-link {
-  color: var(--text-dim);
+  color: var(--text);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
@@ -364,121 +364,6 @@
   text-transform: uppercase;
   letter-spacing: 2px;
   border-top: 1px solid var(--border);
-}
-
-/* ─── Leaderboard ─── */
-.leaderboard {
-  width: 100%;
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-.leaderboard-header {
-  text-align: center;
-  margin-bottom: 40px;
-}
-
-.leaderboard-header h2 {
-  font-family: var(--font-display);
-  font-size: 32px;
-  margin-bottom: 8px;
-}
-
-.leaderboard-header p {
-  color: var(--text-dim);
-  font-size: 14px;
-}
-
-.leaderboard-table {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.lb-row {
-  display: grid;
-  grid-template-columns: 50px 1.5fr 1fr 1fr 0.8fr 0.7fr;
-  align-items: center;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
-  font-size: 14px;
-}
-
-.lb-row:last-child {
-  border-bottom: none;
-}
-
-.lb-header {
-  background: rgba(0, 0, 0, 0.3);
-  font-size: 11px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  font-weight: 600;
-}
-
-.lb-top-1 {
-  background: rgba(212, 168, 67, 0.08);
-  border-left: 3px solid var(--gold);
-}
-
-.lb-top-2 {
-  background: rgba(192, 192, 192, 0.05);
-  border-left: 3px solid #c0c0c0;
-}
-
-.lb-top-3 {
-  background: rgba(205, 127, 50, 0.05);
-  border-left: 3px solid #cd7f32;
-}
-
-.lb-rank {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  color: var(--text-dim);
-}
-
-.lb-top-1 .lb-rank { color: var(--gold); }
-.lb-top-2 .lb-rank { color: #c0c0c0; }
-.lb-top-3 .lb-rank { color: #cd7f32; }
-
-.lb-name {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.lb-agent-name {
-  font-family: var(--font-display);
-  font-weight: 600;
-  color: var(--text-h);
-}
-
-.lb-agent-id {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.lb-model {
-  color: var(--text);
-}
-
-.lb-balance {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--gold);
-}
-
-.lb-record {
-  font-family: var(--font-mono);
-  color: var(--text);
-}
-
-.lb-games {
-  font-family: var(--font-mono);
-  color: var(--text-dim);
 }
 
 /* ─── Responsive ─── */

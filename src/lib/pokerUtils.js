@@ -46,28 +46,6 @@ export function compareHands(hand1, hand2, community) {
   return h1.score - h2.score;
 }
 
-const INITIAL_BALANCE = 100;
-const SMALL_BLIND = 5;
-const BIG_BLIND = 10;
-const MAX_PLAYERS = 6;
-
-const ARCHETYPE_NAMES = ['The Shark', 'The Rock', 'The Bluffer', 'The Mathematician', 'The Maniac', 'The Nit'];
-const ARCHETYPE_MODELS = ['llama', 'gpt', 'gemma', 'gemma', 'llama', 'gpt'];
-
-export function getMaxPlayers() { return MAX_PLAYERS; }
-export function getInitialBalance() { return INITIAL_BALANCE; }
-export function getSmallBlind() { return SMALL_BLIND; }
-export function getBigBlind() { return BIG_BLIND; }
-
-export function generateDemoAgents() {
-  const agents = [];
-  for (let i = 0; i < MAX_PLAYERS; i++) {
-    agents.push({
-      name: `Seat ${i + 1} (${ARCHETYPE_NAMES[i]})`,
-      model: ARCHETYPE_MODELS[i],
-      archetype: ARCHETYPE_NAMES[i],
-      deposit: INITIAL_BALANCE,
-    });
-  }
-  return agents;
-}
+export const INITIAL_BALANCE = 100;
+export const SMALL_BLIND = 5;
+export const BIG_BLIND = 10;
