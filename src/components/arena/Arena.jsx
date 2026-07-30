@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getAIDecision } from '../../lib/aiEngine';
 import { createDeck, cardStr, cardColor, evaluateHand, compareHands } from '../../lib/pokerUtils';
 import { recordResult, getContractId } from '../../lib/stellar';
@@ -31,6 +31,7 @@ export default function Arena({ wallet }) {
   const [playerWins, setPlayerWins] = useState(0);
   const [opponentWins, setOpponentWins] = useState(0);
   const [raiseAmount, setRaiseAmount] = useState(BB * 2);
+  const [callAmount, setCallAmount] = useState(0);
   const [commAnim, setCommAnim] = useState([]);
   const [log, setLog] = useState([]);
   const [settling, setSettling] = useState(false);
@@ -45,12 +46,12 @@ export default function Arena({ wallet }) {
     setLog(prev => [...prev, { type, label, action, detail, ts: Date.now() }]);
   };
 
-  const newHand = useCallback(async () => {
+  const startHand = async (dealerIdx) => {
     if (gameRef.current.running) return;
     gameRef.current.running = true;
 
-    const playerIdx = dealer;
-    const opponentIdx = 1 - dealer;
+    const playerIdx = dealerIdx;
+    const opponentIdx = 1 - dealerIdx;
 
     const deck = createDeck();
     const pHand = [deck[0], deck[1]];
@@ -72,12 +73,12 @@ export default function Arena({ wallet }) {
     setGameState('playing');
     setHandNum(h => h + 1);
 
-    addLog('system', '♠', `Hand #${handNum + 1}`, `Dealer: ${dealer === 0 ? 'You' : 'Opponent'}`);
+    addLog('system', '♠', `Hand #${handNum + 1}`, `Dealer: ${dealerIdx === 0 ? 'You' : 'Opponent'}`);
 
     await wait(400);
 
-    const sbIdx = 1 - dealer;
-    const bbIdx = dealer;
+    const sbIdx = 1 - dealerIdx;
+    const bbIdx = dealerIdx;
     const sbAmt = Math.min(SB, sbIdx === 0 ? pChips : oChips);
     const bbAmt = Math.min(BB, bbIdx === 0 ? pChips : oChips);
 
@@ -106,9 +107,9 @@ export default function Arena({ wallet }) {
     await wait(400);
     setLastAction(null);
 
-    await bettingRound(deck, pHand, oHand, comm, curPot, pChips, oChips, 'preflop', dealer, 0, deckIdx);
+    await bettingRound(deck, pHand, oHand, comm, curPot, pChips, oChips, 'preflop', dealerIdx, 0, deckIdx);
     gameRef.current.running = false;
-  }, [dealer, playerChips, opponentChips, handNum]);
+  };
 
   const bettingRound = async (deck, pHand, oHand, comm, curPot, pChips, oChips, phaseName, dealerIdx, betStage, deckIdx) => {
     let pot = curPot;
@@ -206,6 +207,7 @@ export default function Arena({ wallet }) {
       return { pot, chips, fold: false, raised: decision.action === 'raise', amount };
     }
 
+    setCallAmount(currentBet);
     setMessage('Your turn');
     addLog('player', '👤', 'Your turn', currentBet > 0 ? `To call: ${currentBet}` : 'Check option');
 
@@ -402,7 +404,8 @@ export default function Arena({ wallet }) {
   };
 
   const nextHand = () => {
-    setDealer(d => 1 - d);
+    const nextDealer = 1 - dealer;
+    setDealer(nextDealer);
     setPlayerHand(null);
     setOpponentHand(null);
     setCommunity([]);
@@ -414,7 +417,7 @@ export default function Arena({ wallet }) {
     setCommAnim([]);
     setGameState('idle');
     setMessage('');
-    setTimeout(() => newHand(), 100);
+    setTimeout(() => startHand(nextDealer), 200);
   };
 
   const resetMatch = () => {
@@ -439,8 +442,6 @@ export default function Arena({ wallet }) {
     return 'High Card';
   };
 
-  const currentBet = actionOn === 0 ? BB : 0;
-
   if (gameState === 'idle') {
     return (
       <div className="arena-lobby">
@@ -455,7 +456,7 @@ export default function Arena({ wallet }) {
           </div>
           {wallet && <div className="wallet-badge">✅ Wallet connected — results will be recorded on-chain</div>}
           {!wallet && <div className="wallet-badge warn">⚠️ No wallet — playing off-chain demo mode</div>}
-          <button className="arena-btn" onClick={newHand}>
+          <button className="arena-btn" onClick={() => startHand(dealer)}>
             Deal the Cards
           </button>
         </div>
@@ -572,7 +573,7 @@ export default function Arena({ wallet }) {
               Fold
             </button>
             <button className="action-btn call" onClick={() => playerActionClick('call')}>
-              Call {currentBet}
+              Call {callAmount || BB}
             </button>
             <div className="raise-group">
               <button className="action-btn raise" onClick={() => playerActionClick('raise')}>
