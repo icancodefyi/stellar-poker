@@ -111,7 +111,8 @@ function scvalMap(args) {
       return StellarSdk.nativeToScVal(arg, { type: 'i128' });
     }
     if (typeof arg === 'string') {
-      return StellarSdk.nativeToScVal(arg, { type: 'bytes' });
+      const encoder = new TextEncoder();
+      return StellarSdk.xdr.ScVal.scvBytes(encoder.encode(arg));
     }
     if (typeof arg === 'boolean') {
       return StellarSdk.nativeToScVal(arg, { type: 'bool' });
