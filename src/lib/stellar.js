@@ -18,26 +18,7 @@ async function invokeContractFreighter(fnName, args) {
     networkPassphrase: NETWORK_PASSPHRASE,
   });
 
-  const contractArgs = args.map(arg => {
-    if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
-      return StellarSdk.Address.fromString(arg);
-    }
-    if (typeof arg === 'number' || typeof arg === 'bigint') {
-      return StellarSdk.nativeToScVal(arg, { type: 'i128' });
-    }
-    if (typeof arg === 'string') {
-      return StellarSdk.nativeToScVal(arg, { type: 'string' });
-    }
-    if (arg === null || arg === undefined) {
-      return StellarSdk.nativeToScVal(null, { type: 'i128' });
-    }
-    if (arg.address) {
-      return arg;
-    }
-    return arg;
-  });
-
-  txBuilder = txBuilder.addOperation(contract.call(fnName, ...contractArgs));
+  txBuilder = txBuilder.addOperation(contract.call(fnName, ...scvalMap(args)));
   const tx = txBuilder.setTimeout(300).build();
   let preparedTx = await server.prepareTransaction(tx);
 
@@ -109,27 +90,34 @@ async function simulateQuery(fnName, args) {
   const contract = new StellarSdk.Contract(CONTRACT_ID);
   const source = await server.getAccount('GBZXN7RPJVFV3Y4P7YFYNK5X5XQN4Q2OCV44P5PBYKXNI5CJ4CZH7JLM');
   const tx = new StellarSdk.TransactionBuilder(source, { fee: '100', networkPassphrase: NETWORK_PASSPHRASE })
-    .addOperation(contract.call(fnName, ...args.map(arg => {
-      if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
-        return StellarSdk.Address.fromString(arg);
-      }
-      if (typeof arg === 'number' || arg === 'bigint') {
-        return StellarSdk.nativeToScVal(arg, { type: 'i128' });
-      }
-      if (typeof arg === 'string') {
-        return StellarSdk.nativeToScVal(arg, { type: 'string' });
-      }
-      if (typeof arg === 'object' && arg !== null) {
-        return arg;
-      }
-      return arg;
-    })))
+    .addOperation(contract.call(fnName, ...scvalMap(args)))
     .setTimeout(30)
     .build();
 
   const result = await server.simulateTransaction(tx);
   if (result.error) throw new Error(result.error);
   return result.result?.retval ?? null;
+}
+
+async function scvalMap(args) {
+  return args.map(arg => {
+    if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
+      return StellarSdk.nativeToScVal(arg, { type: 'address' });
+    }
+    if (typeof arg === 'number' || typeof arg === 'bigint') {
+      return StellarSdk.nativeToScVal(arg, { type: 'i128' });
+    }
+    if (typeof arg === 'string') {
+      return StellarSdk.nativeToScVal(arg, { type: 'string' });
+    }
+    if (arg === null || arg === undefined) {
+      return StellarSdk.nativeToScVal(null, { type: 'i128' });
+    }
+    if (arg._type === 'symbol' || arg._type === 'address') {
+      return arg;
+    }
+    return StellarSdk.nativeToScVal(arg);
+  });
 }
 
 // ─── Wallet ───
