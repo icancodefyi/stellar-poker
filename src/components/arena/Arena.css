@@ -863,6 +863,185 @@
   min-height: 20px;
   margin-top: 4px;
 }
+/* ─── Action Label ─── */
+.action-label {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  animation: actionPop 0.4s ease-out, actionFade 1.2s ease-in 0.6s forwards;
+  z-index: 10;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.action-fold .action-text { color: #e74c3c; }
+.action-call .action-text { color: #27ae60; }
+.action-raise .action-text { color: #f39c12; }
+.action-bb .action-text { color: #3498db; }
+.action-sb .action-text { color: #95a5a6; }
+
+.action-text {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+  letter-spacing: 1px;
+}
+
+.action-amount {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--gold);
+  text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+}
+
+@keyframes actionPop {
+  0% { transform: translateX(-50%) scale(0); opacity: 0; }
+  60% { transform: translateX(-50%) scale(1.3); opacity: 1; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+
+@keyframes actionFade {
+  to { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+}
+
+/* ─── Card Dealing Animation ─── */
+.card.dealing {
+  animation: dealSlide 0.5s ease-out;
+}
+
+@keyframes dealSlide {
+  0% { transform: translateY(-60px) rotate(-10deg) scale(0.5); opacity: 0; }
+  100% { transform: translateY(0) rotate(0deg) scale(1); opacity: 1; }
+}
+
+/* ─── Community Card Flip ─── */
+.card-flip-in {
+  animation: cardFlip 0.5s ease-out;
+}
+
+@keyframes cardFlip {
+  0% { transform: rotateY(90deg) scale(0.8); opacity: 0; }
+  60% { transform: rotateY(-10deg) scale(1.05); }
+  100% { transform: rotateY(0deg) scale(1); opacity: 1; }
+}
+
+/* ─── Pot Pulse ─── */
+.pot-pulse {
+  animation: potPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes potPulse {
+  0%, 100% { text-shadow: 0 0 15px var(--gold-glow); }
+  50% { text-shadow: 0 0 30px var(--gold-glow), 0 0 60px rgba(212,168,67,0.3); }
+}
+
+.pot-active .pot-label {
+  color: var(--gold);
+}
+
+.pot-winner .pot-amount {
+  animation: potWin 0.8s ease-out;
+  color: #27ae60;
+}
+
+@keyframes potWin {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.4); color: var(--gold); }
+  100% { transform: scale(1); color: #27ae60; }
+}
+
+/* ─── Winner Overlay ─── */
+.winner-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 20;
+  animation: winnerIn 0.6s ease-out;
+  pointer-events: none;
+}
+
+@keyframes winnerIn {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+  50% { transform: translate(-50%, -50%) scale(1.15); }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+.winner-crown {
+  font-size: 48px;
+  animation: crownBounce 1s ease-in-out infinite;
+  filter: drop-shadow(0 0 20px rgba(212,168,67,0.6));
+}
+
+@keyframes crownBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.winner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.winner-name {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--gold);
+  text-shadow: 0 0 30px var(--gold-glow);
+  animation: winnerGlow 1.5s ease-in-out infinite;
+}
+
+@keyframes winnerGlow {
+  0%, 100% { text-shadow: 0 0 20px var(--gold-glow); }
+  50% { text-shadow: 0 0 40px var(--gold-glow), 0 0 80px rgba(212,168,67,0.3); }
+}
+
+.winner-prize {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  color: #27ae60;
+  text-shadow: 0 0 15px rgba(39,174,96,0.5);
+}
+
+.crown {
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 24px;
+  animation: crownFloat 1.5s ease-in-out infinite;
+  filter: drop-shadow(0 0 10px rgba(212,168,67,0.5));
+}
+
+@keyframes crownFloat {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-5px); }
+}
+
+/* ─── Seat Acting Highlight ─── */
+.seat-acting {
+  border-color: var(--gold) !important;
+  box-shadow: 0 0 15px var(--gold-glow) !important;
+  transition: all 0.3s;
+}
+
+/* ─── Fold Animation ─── */
+.player-seat-6.folded {
+  transition: all 0.5s;
+}
+
+/* ─── Responsive ─── */
 @media (max-width: 800px) {
   .arena-game {
     flex-direction: column;

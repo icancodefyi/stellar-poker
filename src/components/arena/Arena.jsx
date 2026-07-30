@@ -39,6 +39,9 @@ export default function Arena({ agents, wallet }) {
   const [logEntries, setLogEntries] = useState([]);
   const [settleResult, setSettleResult] = useState(null);
   const [gameCount, setGameCount] = useState(0);
+  const [lastAction, setLastAction] = useState(null);
+  const [dealPhase, setDealPhase] = useState(null);
+  const [commAnim, setCommAnim] = useState([]);
   const logRef = useRef(null);
 
   useEffect(() => {
@@ -76,6 +79,11 @@ export default function Arena({ agents, wallet }) {
 
   const isReal = (idx) => wallet && getOnChainAgentId(idx) != null;
 
+  const flashAction = (idx, action, amount) => {
+    setLastAction({ idx, action, amount });
+    setTimeout(() => setLastAction(null), 1400);
+  };
+
   const startGame = async () => {
     if (agents.length < 2) { setMessage('Need at least 2 AI agents'); return; }
 
@@ -100,15 +108,21 @@ export default function Arena({ agents, wallet }) {
     setWinnerId(null);
     setSettleResult(null);
     setGameRunning(true);
+    setCommAnim([]);
 
     logSystem('Match started', `${agents.length} players · Buy-in: ${BUY_IN} XLM each`);
+
+    setDealPhase('dealing');
     for (let i = 0; i < agents.length; i++) {
       const marker = isReal(i) ? ' (on-chain)' : ' (demo)';
       logAI(i, 'DEALT', `${cardStr(newHands[i][0])} ${cardStr(newHands[i][1])}${marker}`, null);
+      await wait(300);
     }
+    setDealPhase(null);
 
     addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: 'PREFLOP' });
-    setTimeout(() => runHand(newDeck, newHands, [], 0, initialChips, initialActive, 'preflop'), 1000);
+    await wait(600);
+    runHand(newDeck, newHands, [], 0, initialChips, initialActive, 'preflop');
   };
 
   const runHand = async (currentDeck, currentHands, currentComm, currentPot, currentChips, currentActive, phaseName) => {
@@ -119,7 +133,6 @@ export default function Arena({ agents, wallet }) {
     let ph = phaseName;
     let deckIdx = 12;
 
-    // Post blinds
     if (ph === 'preflop') {
       const bbIdx = 0, sbIdx = 1;
       const bbAmt = Math.min(BB, chips[bbIdx] || 0);
@@ -127,15 +140,23 @@ export default function Arena({ agents, wallet }) {
       chips[bbIdx] = (chips[bbIdx] || 0) - bbAmt;
       chips[sbIdx] = (chips[sbIdx] || 0) - sbAmt;
       pot += bbAmt + sbAmt;
+      setChips({ ...chips });
+      setPot(pot);
+      flashAction(bbIdx, 'BB', bbAmt);
+      await wait(400);
+      flashAction(sbIdx, 'SB', sbAmt);
+      await wait(400);
       logSystem('BLINDS', `BB: ${bbAmt} (${agents[bbIdx]?.name}) · SB: ${sbAmt} (${agents[sbIdx]?.name})`);
     }
 
-    // Betting round
+    await wait(600);
+
     for (let i = 0; i < agents.length; i++) {
       if (!active[i] || ph === 'over') break;
-      const name = agents[i]?.name || `Seat ${i + 1}`;
       setIsThinking(true);
+      const name = agents[i]?.name || `Seat ${i + 1}`;
       setMessage(`${name} thinking...`);
+      await wait(400);
 
       const decision = await getAIDecision(
         agents[i]?.model || 'gemma',
@@ -148,10 +169,15 @@ export default function Arena({ agents, wallet }) {
         null
       );
 
+      setIsThinking(false);
+
       if (decision.action === 'fold') {
         active[i] = false;
-        logAI(i, decision.action, decision.action === 'raise' ? `+${decision.amount}` : '', decision.latencyMs);
+        setActivePlayers({ ...active });
+        flashAction(i, 'FOLD', 0);
+        logAI(i, decision.action, '', decision.latencyMs);
         logSystem('FOLD', `${name} folded`);
+        await wait(600);
 
         const remaining = Object.values(active).filter(Boolean).length;
         if (remaining <= 1) {
@@ -163,8 +189,9 @@ export default function Arena({ agents, wallet }) {
             setShowHands(true);
             setChips(chips);
             setPhase('over');
-            setIsThinking(false);
             setMessage(`${agents[winner]?.name} wins — all others folded!`);
+            logSystem('WIN', `${agents[winner]?.name} takes pot (${pot} XLM)`);
+            await wait(1200);
             await settleHand(winner, []);
             return;
           }
@@ -176,28 +203,53 @@ export default function Arena({ agents, wallet }) {
         const betAmt = decision.action === 'raise' ? Math.min(decision.amount, chips[i] || 0) : Math.min(BB, chips[i] || 0);
         chips[i] = (chips[i] || 0) - betAmt;
         pot += betAmt;
+        setChips({ ...chips });
+        setPot(pot);
+        flashAction(i, decision.action === 'raise' ? 'RAISE' : 'CALL', betAmt);
         logAI(i, decision.action, `${betAmt} XLM`, decision.latencyMs);
+        await wait(800);
       }
       setChips({ ...chips });
       setPot(pot);
-      await wait(200);
     }
 
     setIsThinking(false);
-    setMessage('Dealing...');
+    setMessage('Dealing community cards...');
+    await wait(500);
 
-    // Advance
     let nextPhase = ph;
-    if (ph === 'preflop') { comm = [currentDeck[deckIdx++], currentDeck[deckIdx++], currentDeck[deckIdx++]]; nextPhase = 'flop'; }
-    else if (ph === 'flop') { comm.push(currentDeck[deckIdx++]); nextPhase = 'turn'; }
-    else if (ph === 'turn') { comm.push(currentDeck[deckIdx++]); nextPhase = 'river'; }
-    else if (ph === 'river') { nextPhase = 'showdown'; }
+    if (ph === 'preflop') {
+      const cards = [currentDeck[deckIdx++], currentDeck[deckIdx++], currentDeck[deckIdx++]];
+      comm = cards;
+      nextPhase = 'flop';
+      for (let ci = 0; ci < cards.length; ci++) {
+        await wait(400);
+        setCommAnim(prev => [...prev, ci]);
+        setCommunity([...comm.slice(0, ci + 1)]);
+      }
+    } else if (ph === 'flop') {
+      const card = currentDeck[deckIdx++];
+      comm.push(card);
+      nextPhase = 'turn';
+      await wait(400);
+      setCommAnim(prev => [...prev, comm.length - 1]);
+      setCommunity([...comm]);
+    } else if (ph === 'turn') {
+      const card = currentDeck[deckIdx++];
+      comm.push(card);
+      nextPhase = 'river';
+      await wait(400);
+      setCommAnim(prev => [...prev, comm.length - 1]);
+      setCommunity([...comm]);
+    } else if (ph === 'river') {
+      nextPhase = 'showdown';
+    }
 
-    setCommunity(comm);
     setPhase(nextPhase);
     addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: nextPhase.toUpperCase() });
 
     if (nextPhase === 'showdown') {
+      await wait(800);
       setShowHands(true);
       let bestIdx = -1, bestScore = -1;
       const losers = [];
@@ -224,11 +276,13 @@ export default function Arena({ agents, wallet }) {
           }
         }
 
+        await wait(1500);
         await settleHand(bestIdx, losers);
       }
       setPhase('over');
     } else {
-      setTimeout(() => runHand(currentDeck, currentHands, comm, pot, chips, active, nextPhase), 1000);
+      await wait(600);
+      setTimeout(() => runHand(currentDeck, currentHands, comm, pot, chips, active, nextPhase), 200);
     }
   };
 
@@ -255,6 +309,9 @@ export default function Arena({ agents, wallet }) {
 
   const playAgain = () => {
     setGameRunning(false);
+    setLastAction(null);
+    setDealPhase(null);
+    setCommAnim([]);
   };
 
   if (!gameRunning) {
@@ -290,47 +347,74 @@ export default function Arena({ agents, wallet }) {
     );
   }
 
+  const handRankName = (cards, comm) => {
+    const ev = evaluateHand(cards, comm);
+    if (ev.quads) return 'Four of a Kind';
+    if (ev.trips && ev.pairs >= 2) return 'Full House';
+    if (ev.flush) return 'Flush';
+    if (ev.trips) return 'Three of a Kind';
+    if (ev.pairs >= 2) return 'Two Pair';
+    if (ev.pairs === 1) return 'One Pair';
+    return 'High Card';
+  };
+
   return (
     <div className="arena-game">
       <div className="poker-table-wrap">
         <div className="poker-table-6max">
           {agents.map((agent, idx) => {
-            const seat = SEAT_POS[idx] || { top: '50%', left: '50%' };
+            const seat = SEAT_POS[idx];
             const isActive = activePlayers[idx];
             const isWinner = winnerId === idx;
+            const hasAction = lastAction?.idx === idx;
             return (
               <div key={idx}
                 className={`player-seat-6 ${!isActive ? 'folded' : ''} ${isWinner ? 'winner' : ''}`}
                 style={{ top: seat.top, left: seat.left }}
               >
-                <div className="seat-info">
+                <div className={`seat-info ${hasAction ? 'seat-acting' : ''}`}>
                   <span className="seat-label">
                     {agent.name || `Seat ${idx + 1}`}
                   </span>
                   <span className="seat-chips">{chips[idx] || 0} XLM</span>
                   <span className="agent-id">{isReal(idx) ? '⛓️ on-chain' : '💻 demo'}</span>
                 </div>
+                {hasAction && (
+                  <div className={`action-label action-${lastAction.action?.toLowerCase()}`}>
+                    <span className="action-text">{lastAction.action}</span>
+                    {lastAction.amount > 0 && <span className="action-amount">{lastAction.amount} XLM</span>}
+                  </div>
+                )}
                 <div className="seat-cards">
                   {hands[idx]?.map((card, ci) => (
-                    <div key={ci} className={`card ${showHands ? 'revealed' : 'hidden'}`}>
+                    <div key={ci}
+                      className={`card ${dealPhase === 'dealing' ? 'dealing' : ''} ${showHands || (isWinner && phase === 'over') ? 'revealed' : 'hidden'}`}
+                      style={{ animationDelay: `${(idx * 2 + ci) * 100}ms` }}
+                    >
                       <span className={`card-content ${cardColor(card)}`}>
-                        {showHands ? cardStr(card) : '?'}
+                        {showHands || (isWinner && phase === 'over') ? cardStr(card) : '?'}
                       </span>
                     </div>
                   ))}
+                  {isWinner && phase === 'over' && (
+                    <div className="crown">👑</div>
+                  )}
                 </div>
               </div>
             );
           })}
 
           <div className="community-6max">
-            <div className="pot-display-6">
+            <div className={`pot-display-6 ${phase === 'over' ? 'pot-winner' : pot > 0 ? 'pot-active' : ''}`}>
               <span className="pot-label">POT</span>
-              <span className="pot-amount">{pot} XLM</span>
+              <span className={`pot-amount ${pot > 0 ? 'pot-pulse' : ''}`}>{pot} XLM</span>
             </div>
             <div className="community-cards-6">
               {[0, 1, 2, 3, 4].map(i => (
-                <div key={i} className={`card ${community[i] ? 'revealed' : 'empty'}`}>
+                <div key={i}
+                  className={`card ${community[i] ? 'revealed' : 'empty'} ${commAnim.includes(i) ? 'card-flip-in' : ''}`}
+                  style={{ animationDelay: `${i * 150}ms` }}
+                >
                   {community[i] ? (
                     <span className={`card-content ${cardColor(community[i])}`}>{cardStr(community[i])}</span>
                   ) : <span className="card-back">?</span>}
@@ -343,6 +427,16 @@ export default function Arena({ agents, wallet }) {
               {' '}{message}
             </div>
           </div>
+
+          {phase === 'over' && (
+            <div className="winner-overlay">
+              <div className="winner-crown">👑</div>
+              <div className="winner-text">
+                <span className="winner-name">{agents[winnerId]?.name}</span>
+                <span className="winner-prize">+{pot} XLM</span>
+              </div>
+            </div>
+          )}
         </div>
         {phase === 'over' && (
           <div className="arena-actions">
