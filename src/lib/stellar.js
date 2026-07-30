@@ -102,13 +102,16 @@ async function simulateQuery(fnName, args) {
 function scvalMap(args) {
   return args.map(arg => {
     if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
-      return StellarSdk.nativeToScVal(arg, { type: 'address' });
+      return StellarSdk.Address.fromString(arg).toScVal();
     }
     if (typeof arg === 'number' || typeof arg === 'bigint') {
       return StellarSdk.nativeToScVal(arg, { type: 'i128' });
     }
     if (typeof arg === 'string') {
-      return StellarSdk.nativeToScVal(arg, { type: 'string' });
+      return StellarSdk.nativeToScVal(arg, { type: 'bytes' });
+    }
+    if (typeof arg === 'boolean') {
+      return StellarSdk.nativeToScVal(arg, { type: 'bool' });
     }
     if (arg === null || arg === undefined) {
       return StellarSdk.nativeToScVal(null, { type: 'i128' });
