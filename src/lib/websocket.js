@@ -41,7 +41,7 @@ export function useWebSocket(playerName, playerId, isAI = false, agentModel = nu
           break;
         case 'game_state':
           setGameState(msg.state);
-          if (msg.players) setPlayers(msg.players);
+          if (msg.state?.players) setPlayers(msg.state.players);
           break;
         case 'game_over':
           setGameState(msg.state);

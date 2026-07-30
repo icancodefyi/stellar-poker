@@ -66,6 +66,18 @@ function broadcastAll(room, msg) {
   }
 }
 
+function broadcastState(room, extra = {}) {
+  for (const p of room.players) {
+    if (p.ws.readyState === 1) {
+      p.ws.send(JSON.stringify({
+        type: 'game_state',
+        state: sanitize(room, p.id),
+        ...extra,
+      }));
+    }
+  }
+}
+
 function sanitize(room, playerId) {
   return {
     roomId: room.id,
@@ -155,7 +167,7 @@ function nextHand(room) {
   const firstToAct = (sbIdx + 1) % room.players.length;
   room.turnIndex = firstToAct;
 
-  broadcastAll(room, { type: 'game_state', state: sanitize(room, null) });
+  broadcastState(room);
 }
 
 function handleAction(room, playerId, action, amount) {
@@ -178,7 +190,7 @@ function handleAction(room, playerId, action, amount) {
       room.winnerName = winner.name;
       room.handOver = true;
       room.phase = 'showdown';
-      broadcastAll(room, { type: 'game_state', state: sanitize(room, null), action: { playerId, action: 'fold' } });
+      broadcastState(room, { action: { playerId, action: 'fold' } });
       return;
     }
   } else if (action === 'call') {
@@ -199,7 +211,7 @@ function handleAction(room, playerId, action, amount) {
 
   advanceTurn(room, action);
   if (!room.handOver) {
-    broadcastAll(room, { type: 'game_state', state: sanitize(room, null), action: { playerId, action } });
+    broadcastState(room, { action: { playerId, action } });
   }
 }
 
@@ -321,7 +333,7 @@ function showdown(room) {
   room.winner = best.id;
   room.winnerName = best.name;
   room.handOver = true;
-  broadcastAll(room, { type: 'game_state', state: sanitize(room, null) });
+  broadcastState(room);
 }
 
 const httpServer = createServer();
