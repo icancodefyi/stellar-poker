@@ -8,11 +8,17 @@ const INITIAL_CHIPS = 100;
 const SB = 5;
 const BB = 10;
 
+const AI_AGENTS = [
+  { name: 'The Shark', model: 'llama', icon: '🦈' },
+  { name: 'The Rock',  model: 'gemma', icon: '🪨' },
+];
+
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 let resolveAction = null;
 
 export default function Arena({ wallet }) {
+  const [mode, setMode] = useState('pvp');
   const [gameState, setGameState] = useState('idle');
   const [phase, setPhase] = useState(null);
   const [dealer, setDealer] = useState(0);
@@ -38,6 +44,11 @@ export default function Arena({ wallet }) {
   const logRef = useRef(null);
   const gameRef = useRef({ running: false });
 
+  const pName = mode === 'aivsai' ? AI_AGENTS[0].name : 'You';
+  const oName = mode === 'aivsai' ? AI_AGENTS[1].name : 'Opponent';
+  const pIcon = mode === 'aivsai' ? AI_AGENTS[0].icon : '👤';
+  const oIcon = mode === 'aivsai' ? AI_AGENTS[1].icon : '🤖';
+
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
@@ -49,9 +60,6 @@ export default function Arena({ wallet }) {
   const startHand = async (dealerIdx) => {
     if (gameRef.current.running) return;
     gameRef.current.running = true;
-
-    const playerIdx = dealerIdx;
-    const opponentIdx = 1 - dealerIdx;
 
     const deck = createDeck();
     const pHand = [deck[0], deck[1]];
@@ -73,7 +81,7 @@ export default function Arena({ wallet }) {
     setGameState('playing');
     setHandNum(h => h + 1);
 
-    addLog('system', '♠', `Hand #${handNum + 1}`, `Dealer: ${dealerIdx === 0 ? 'You' : 'Opponent'}`);
+    addLog('system', '♠', `Hand #${handNum + 1}`, `Dealer: ${dealerIdx === 0 ? pName : oName}`);
 
     await wait(400);
 
@@ -89,21 +97,12 @@ export default function Arena({ wallet }) {
     setPlayerChips(pChips);
     setOpponentChips(oChips);
     setPot(curPot);
-
     setActionOn(sbIdx);
-    setMessage(sbIdx === 0 ? 'Your turn — post small blind' : 'Opponent deals...');
+    setMessage(sbIdx === 0 ? `${pName}'s turn` : `${oName}'s turn`);
 
-    if (sbIdx === 0) {
-      setLastAction({ idx: 0, action: 'SB', amount: sbAmt });
-    } else {
-      setLastAction({ idx: 1, action: 'SB', amount: sbAmt });
-    }
+    setLastAction({ idx: sbIdx, action: 'SB', amount: sbAmt });
     await wait(300);
-    if (bbIdx === 0) {
-      setLastAction({ idx: 0, action: 'BB', amount: bbAmt });
-    } else {
-      setLastAction({ idx: 1, action: 'BB', amount: bbAmt });
-    }
+    setLastAction({ idx: bbIdx, action: 'BB', amount: bbAmt });
     await wait(400);
     setLastAction(null);
 
@@ -122,10 +121,7 @@ export default function Arena({ wallet }) {
         if (chips[idx] <= 0) { toAct = 1 - toAct; continue; }
         const acted = await doAction(deck, pHand, oHand, comm, pot, chips, idx, phaseName);
         pot = acted.pot; chips = acted.chips;
-        if (acted.fold) {
-          await finishHand(1 - idx, pHand, oHand, comm, pot, chips);
-          return;
-        }
+        if (acted.fold) { await finishHand(1 - idx, pHand, oHand, comm, pot, chips); return; }
         toAct = 1 - toAct;
       }
     }
@@ -138,7 +134,6 @@ export default function Arena({ wallet }) {
     while (true) {
       const idx = toAct;
       if (chips[idx] <= 0) { toAct = 1 - toAct; continue; }
-      const bet = chips[idx] > currentBet ? currentBet : chips[idx];
 
       if (lastRaiser === idx && actions >= 2) break;
       if (actions >= 2 && idx === lastRaiser) break;
@@ -146,10 +141,7 @@ export default function Arena({ wallet }) {
 
       const acted = await doAction(deck, pHand, oHand, comm, pot, chips, idx, phaseName, currentBet);
       pot = acted.pot; chips = acted.chips;
-      if (acted.fold) {
-        await finishHand(1 - idx, pHand, oHand, comm, pot, chips);
-        return;
-      }
+      if (acted.fold) { await finishHand(1 - idx, pHand, oHand, comm, pot, chips); return; }
       if (acted.raised) { currentBet = acted.amount; lastRaiser = idx; actions = 0; }
       actions++;
       toAct = 1 - toAct;
@@ -163,22 +155,25 @@ export default function Arena({ wallet }) {
   };
 
   const doAction = async (deck, pHand, oHand, comm, pot, chips, idx, phaseName, currentBet = 0) => {
-    const isOpponent = idx === 1;
     setActionOn(idx);
 
-    if (isOpponent) {
-      setMessage('Opponent thinking...');
-      await wait(600);
-      const decision = await getAIDecision(
-        'llama', oHand, comm, pot, chips[0], chips[1], phaseName, currentBet
-      );
-      await wait(400);
+    const isAI = mode === 'aivsai' || idx === 1;
+    const agentModel = mode === 'aivsai' ? AI_AGENTS[idx].model : 'llama';
+    const hand = idx === 0 ? pHand : oHand;
+    const label = idx === 0 ? pName : oName;
+    const icon = idx === 0 ? pIcon : oIcon;
+    const logType = idx === 0 ? 'player' : 'ai';
+
+    if (isAI) {
+      setMessage(`${label} thinking...`);
+      await wait(500 + Math.random() * 400);
+      const decision = await getAIDecision(agentModel, hand, comm, pot, chips[0], chips[1], phaseName, currentBet);
 
       if (decision.action === 'fold') {
         setLastAction({ idx, action: 'FOLD', amount: 0 });
-        addLog('ai', '🤖', 'Opponent folded', '');
-        setMessage('Opponent folded!');
-        await wait(600);
+        addLog(logType, icon, `${label} folded`, '');
+        setMessage(`${label} folded`);
+        await wait(500);
         setActionOn(-1);
         setLastAction(null);
         return { pot, chips, fold: true };
@@ -190,17 +185,13 @@ export default function Arena({ wallet }) {
 
       chips[idx] -= amount;
       pot += amount;
-      setOpponentChips(chips[1]);
+      if (idx === 0) setPlayerChips(chips[0]); else setOpponentChips(chips[1]);
       setPot(pot);
-      if (amount > 0) {
-        setLastAction({ idx, action: decision.action === 'raise' ? 'RAISE' : 'CALL', amount });
-        addLog('ai', '🤖', decision.action === 'raise' ? `Raised to ${amount}` : `Called ${amount}`, '');
-        setMessage(`Opponent ${decision.action === 'raise' ? 'raised to' : 'called'} ${amount}`);
-      } else {
-        setLastAction({ idx, action: 'CHECK', amount: 0 });
-        addLog('ai', '🤖', 'Checked', '');
-        setMessage('Opponent checked');
-      }
+
+      const actionLabel = decision.action === 'raise' ? 'RAISE' : amount > 0 ? 'CALL' : 'CHECK';
+      setLastAction({ idx, action: actionLabel, amount });
+      addLog(logType, icon, `${label} ${decision.action === 'raise' ? 'raised to' : amount > 0 ? 'called' : 'checked'} ${amount > 0 ? amount : ''}`, '');
+      setMessage(`${label} ${decision.action === 'raise' ? 'raised to' : amount > 0 ? 'called' : 'checked'} ${amount > 0 ? amount : ''}`);
       await wait(500);
       setActionOn(-1);
       setLastAction(null);
@@ -211,16 +202,14 @@ export default function Arena({ wallet }) {
     setMessage('Your turn');
     addLog('player', '👤', 'Your turn', currentBet > 0 ? `To call: ${currentBet}` : 'Check option');
 
-    const playerAction = await new Promise(resolve => {
-      resolveAction = resolve;
-    });
+    const playerAction = await new Promise(resolve => { resolveAction = resolve; });
 
     setActionOn(-1);
     if (playerAction.action === 'fold') {
       setLastAction({ idx, action: 'FOLD', amount: 0 });
       addLog('player', '👤', 'You folded', '');
       setMessage('You folded');
-      await wait(600);
+      await wait(500);
       setLastAction(null);
       return { pot, chips, fold: true };
     }
@@ -233,18 +222,11 @@ export default function Arena({ wallet }) {
     pot += amount;
     setPlayerChips(chips[0]);
     setPot(pot);
-    if (playerAction.action === 'raise') {
-      setLastAction({ idx, action: 'RAISE', amount });
-      addLog('player', '👤', `You raised to ${amount}`, '');
-      setMessage(`You raised to ${amount}`);
-    } else if (amount > 0) {
-      setLastAction({ idx, action: 'CALL', amount });
-      addLog('player', '👤', `You called ${amount}`, '');
-      setMessage(`You called ${amount}`);
-    } else {
-      setLastAction({ idx, action: 'CHECK', amount: 0 });
-      addLog('player', '👤', 'You checked', '');
-    }
+
+    const actionLabel = playerAction.action === 'raise' ? 'RAISE' : amount > 0 ? 'CALL' : 'CHECK';
+    setLastAction({ idx, action: actionLabel, amount });
+    addLog('player', '👤', playerAction.action === 'raise' ? `You raised to ${amount}` : amount > 0 ? `You called ${amount}` : 'You checked', '');
+    setMessage(playerAction.action === 'raise' ? `You raised to ${amount}` : amount > 0 ? `You called ${amount}` : 'You checked');
     await wait(500);
     setLastAction(null);
     return { pot, chips, fold: false, raised: playerAction.action === 'raise', amount };
@@ -300,13 +282,11 @@ export default function Arena({ wallet }) {
     setMessage('Showdown!');
     await wait(600);
 
-    const pScore = evaluateHand(pHand, comm);
-    const oScore = evaluateHand(oHand, comm);
     const cmp = compareHands(pHand, oHand, comm);
-    const pName = 'You';
-    const oName = 'Opponent';
+    const rankP = handRankName(pHand, comm);
+    const rankO = handRankName(oHand, comm);
 
-    addLog('system', '🃏', 'Showdown', `${pName}: ${cardStr(pHand[0])} ${cardStr(pHand[1])} — ${oName}: ${cardStr(oHand[0])} ${cardStr(oHand[1])}`);
+    addLog('system', '🃏', 'Showdown', `${pName}: ${cardStr(pHand[0])} ${cardStr(pHand[1])} (${rankP}) — ${oName}: ${cardStr(oHand[0])} ${cardStr(oHand[1])} (${rankO})`);
 
     let winIdx;
     if (cmp > 0) {
@@ -314,15 +294,15 @@ export default function Arena({ wallet }) {
       chips[0] += pot;
       setPlayerChips(chips[0]);
       setPlayerWins(w => w + 1);
-      setMessage(`You win ${pot}!`);
-      addLog('player', '👤', `You win ${pot} chips`, `${handRankName(pHand, comm)} beats ${handRankName(oHand, comm)}`);
+      setMessage(`${pName} wins ${pot}!`);
+      addLog('system', '🏆', `${pName} wins ${pot} chips`, `${rankP} beats ${rankO}`);
     } else if (cmp < 0) {
       winIdx = 1;
       chips[1] += pot;
       setOpponentChips(chips[1]);
       setOpponentWins(w => w + 1);
-      setMessage(`Opponent wins ${pot}`);
-      addLog('ai', '🤖', `Opponent wins ${pot} chips`, `${handRankName(oHand, comm)} beats ${handRankName(pHand, comm)}`);
+      setMessage(`${oName} wins ${pot}`);
+      addLog('system', '🏆', `${oName} wins ${pot} chips`, `${rankO} beats ${rankP}`);
     } else {
       winIdx = -1;
       chips[0] += Math.floor(pot / 2);
@@ -338,55 +318,37 @@ export default function Arena({ wallet }) {
     await wait(800);
 
     if (chips[0] <= 0 || chips[1] <= 0) {
-      if (chips[0] <= 0) {
-        setMessage('You\'re out of chips! Game over.');
-        addLog('system', '💀', 'Game over', 'Opponent wins the match');
-      } else {
-        setMessage('Opponent is out of chips! You win!');
-        addLog('system', '🏆', 'Game over', 'You win the match!');
-      }
+      setMessage(chips[0] <= 0 ? `${pName} is out of chips! ${oName} wins the match!` : `${oName} is out of chips! ${pName} wins the match!`);
+      addLog('system', '🏆', 'Match over', chips[0] <= 0 ? `${oName} wins` : `${pName} wins`);
       setGameState('gameover');
-
-      if (wallet) {
+      if (wallet && mode === 'pvp') {
         setSettling(true);
         try {
-          const winnerDelta = winIdx === 0 ? 50 : -50;
-          if (winIdx >= 0) {
-            const r = await recordResult(0, winnerDelta * 10000000, winIdx === 0);
-            addLog('system', '⛓️', 'Settled on-chain', `TX: ${r.hash?.slice(0, 16)}...`);
-          }
-        } catch (e) {
-          addLog('system', '⛓️', 'Settlement skipped', e.message?.slice(0, 60));
-        }
+          const r = await recordResult(0, (winIdx === 0 ? 50 : -50) * 10000000, winIdx === 0);
+          addLog('system', '⛓️', 'Settled on-chain', `TX: ${r.hash?.slice(0, 16)}...`);
+        } catch (e) { addLog('system', '⛓️', 'Settlement skipped', e.message?.slice(0, 60)); }
         setSettling(false);
       }
       return;
     }
-
     setPhase('over');
   };
 
   const finishHand = async (winIdx, pHand, oHand, comm, pot, chips) => {
     setShowdown(true);
     setPhase('showdown');
-    const isPlayer = winIdx === 0;
     chips[winIdx] += pot;
-    if (isPlayer) {
-      setPlayerChips(chips[0]);
-      setPlayerWins(w => w + 1);
-    } else {
-      setOpponentChips(chips[1]);
-      setOpponentWins(w => w + 1);
-    }
+    const isPlayer = winIdx === 0;
+    if (isPlayer) { setPlayerChips(chips[0]); setPlayerWins(w => w + 1); }
+    else { setOpponentChips(chips[1]); setOpponentWins(w => w + 1); }
     setPot(pot);
     setWinner(winIdx);
-    setMessage(isPlayer ? `You win ${pot}!` : `Opponent wins ${pot}`);
-    addLog(isPlayer ? 'player' : 'ai', isPlayer ? '👤' : '🤖', isPlayer ? `You win ${pot} chips` : `Opponent wins ${pot} chips`, 'All others folded');
+    const winnerName = isPlayer ? pName : oName;
+    setMessage(`${winnerName} wins ${pot}!`);
+    addLog('system', '🏆', `${winnerName} wins ${pot} chips`, 'All others folded');
     await wait(1000);
-
     if (chips[0] <= 0 || chips[1] <= 0) {
-      if (chips[0] <= 0) setMessage('You\'re out of chips! Game over.');
-      else setMessage('Opponent is out of chips! You win!');
+      setMessage(chips[0] <= 0 ? `${pName} bust! ${oName} wins the match!` : `${oName} bust! ${pName} wins the match!`);
       setGameState('gameover');
       return;
     }
@@ -395,11 +357,7 @@ export default function Arena({ wallet }) {
 
   const playerActionClick = (action) => {
     if (!resolveAction) return;
-    if (action === 'raise') {
-      resolveAction({ action, amount: raiseAmount });
-    } else {
-      resolveAction({ action, amount: 0 });
-    }
+    resolveAction({ action, amount: action === 'raise' ? raiseAmount : 0 });
     resolveAction = null;
   };
 
@@ -431,6 +389,11 @@ export default function Arena({ wallet }) {
     setGameState('idle');
   };
 
+  const switchMode = (newMode) => {
+    setMode(newMode);
+    resetMatch();
+  };
+
   const handRankName = (cards, comm) => {
     const ev = evaluateHand(cards, comm);
     if (ev.quads) return 'Four of a Kind';
@@ -448,16 +411,29 @@ export default function Arena({ wallet }) {
         <div className="lobby-card">
           <div className="lobby-icon">♠</div>
           <h2>Heads-Up Poker</h2>
-          <p className="lobby-subtitle">You vs AI — first to bust the other wins</p>
+          <p className="lobby-subtitle">{mode === 'pvp' ? 'You vs AI — first to bust the other wins' : `${AI_AGENTS[0].name} vs ${AI_AGENTS[1].name} — sit back and watch`}</p>
+
+          <div className="mode-tabs">
+            <button className={`mode-tab ${mode === 'pvp' ? 'active' : ''}`} onClick={() => switchMode('pvp')}>
+              👤 vs 🤖 Player vs AI
+            </button>
+            <button className={`mode-tab ${mode === 'aivsai' ? 'active' : ''}`} onClick={() => switchMode('aivsai')}>
+              🦈 vs 🪨 AI vs AI
+            </button>
+          </div>
+
           <div className="lobby-details">
             <span>Buy-in: {INITIAL_CHIPS} chips</span>
             <span>Blinds: {SB}/{BB}</span>
             <span>Contract: {getContractId().slice(0, 12)}...</span>
           </div>
-          {wallet && <div className="wallet-badge">✅ Wallet connected — results will be recorded on-chain</div>}
-          {!wallet && <div className="wallet-badge warn">⚠️ No wallet — playing off-chain demo mode</div>}
+
+          {wallet && mode === 'pvp' && <div className="wallet-badge">✅ Wallet connected — results recorded on-chain</div>}
+          {!wallet && mode === 'pvp' && <div className="wallet-badge warn">⚠️ No wallet — off-chain demo mode</div>}
+          {mode === 'aivsai' && <div className="wallet-badge">🎬 Spectator mode — no wallet needed</div>}
+
           <button className="arena-btn" onClick={() => startHand(dealer)}>
-            Deal the Cards
+            {mode === 'pvp' ? 'Deal the Cards' : 'Watch Hand'}
           </button>
         </div>
       </div>
@@ -467,22 +443,21 @@ export default function Arena({ wallet }) {
   return (
     <div className="arena-game">
       <div className="poker-table-headsup">
-        {/* Opponent (AI) — top */}
         <div className="hseat hseat-opponent">
           <div className={`hseat-info ${winner === 1 ? 'hseat-winner' : ''}`}>
-            <span className="hseat-label">🤖 Opponent</span>
+            <span className="hseat-label">{oIcon} {oName}</span>
             <span className="hseat-chips">{opponentChips} chips</span>
             <span className="hseat-record">Won: {opponentWins}</span>
           </div>
           <div className="hseat-cards">
-            <div className={`card ${showdown ? 'revealed' : 'hidden'}`}>
+            <div className={`card ${showdown || mode === 'pvp' ? 'revealed' : 'hidden'}`}>
               <span className={`card-content ${opponentHand ? cardColor(opponentHand[0]) : ''}`}>
-                {showdown && opponentHand ? cardStr(opponentHand[0]) : '?'}
+                {showdown && opponentHand ? cardStr(opponentHand[0]) : mode === 'pvp' ? '?' : '?'}
               </span>
             </div>
-            <div className={`card ${showdown ? 'revealed' : 'hidden'}`}>
+            <div className={`card ${showdown || mode === 'pvp' ? 'revealed' : 'hidden'}`}>
               <span className={`card-content ${opponentHand ? cardColor(opponentHand[1]) : ''}`}>
-                {showdown && opponentHand ? cardStr(opponentHand[1]) : '?'}
+                {showdown && opponentHand ? cardStr(opponentHand[1]) : mode === 'pvp' ? '?' : '?'}
               </span>
             </div>
           </div>
@@ -494,7 +469,6 @@ export default function Arena({ wallet }) {
           )}
         </div>
 
-        {/* Center: Community + Pot */}
         <div className="htable-center">
           <div className={`pot-display-h ${pot > 0 ? 'pot-active' : ''} ${phase === 'over' || phase === 'showdown' ? 'pot-winner' : ''}`}>
             <span className="pot-label">POT</span>
@@ -525,25 +499,24 @@ export default function Arena({ wallet }) {
           </div>
         </div>
 
-        {/* Player — bottom */}
         <div className="hseat hseat-player">
-          {actionOn === 0 && gameState === 'playing' && (
+          {mode === 'pvp' && actionOn === 0 && gameState === 'playing' && (
             <div className="your-turn-arrow">▲ YOUR TURN ▲</div>
           )}
           <div className="hseat-cards">
-            <div className={`card revealed ${winner === 0 ? 'card-winner' : ''}`}>
+            <div className={`card ${mode === 'pvp' || showdown ? 'revealed' : 'hidden'} ${winner === 0 ? 'card-winner' : ''}`}>
               <span className={`card-content ${playerHand ? cardColor(playerHand[0]) : ''}`}>
-                {playerHand ? cardStr(playerHand[0]) : '?'}
+                {(mode === 'pvp' || showdown) && playerHand ? cardStr(playerHand[0]) : '?'}
               </span>
             </div>
-            <div className={`card revealed ${winner === 0 ? 'card-winner' : ''}`}>
+            <div className={`card ${mode === 'pvp' || showdown ? 'revealed' : 'hidden'} ${winner === 0 ? 'card-winner' : ''}`}>
               <span className={`card-content ${playerHand ? cardColor(playerHand[1]) : ''}`}>
-                {playerHand ? cardStr(playerHand[1]) : '?'}
+                {(mode === 'pvp' || showdown) && playerHand ? cardStr(playerHand[1]) : '?'}
               </span>
             </div>
           </div>
           <div className={`hseat-info ${winner === 0 ? 'hseat-winner' : ''}`}>
-            <span className="hseat-label">👤 You</span>
+            <span className="hseat-label">{pIcon} {pName}</span>
             <span className="hseat-chips">{playerChips} chips</span>
             <span className="hseat-record">Won: {playerWins}</span>
           </div>
@@ -556,52 +529,41 @@ export default function Arena({ wallet }) {
         </div>
       </div>
 
-      {/* Winner overlay */}
       {(phase === 'over' || phase === 'showdown') && winner >= 0 && (
         <div className="winner-ribbon">
           <span className="winner-crown-icon">👑</span>
-          <span className="winner-ribbon-text">{winner === 0 ? 'You Win!' : 'Opponent Wins'}</span>
+          <span className="winner-ribbon-text">{winner === 0 ? pName : oName} Wins</span>
           <span className="winner-ribbon-amount">+{pot}</span>
         </div>
       )}
 
-      {/* Player action buttons */}
-      {actionOn === 0 && gameState === 'playing' && (
+      {mode === 'pvp' && actionOn === 0 && gameState === 'playing' && (
         <div className="player-bar">
           <div className="player-actions">
-            <button className="action-btn fold" onClick={() => playerActionClick('fold')}>
-              Fold
-            </button>
-            <button className="action-btn call" onClick={() => playerActionClick('call')}>
-              Call {callAmount || BB}
-            </button>
+            <button className="action-btn fold" onClick={() => playerActionClick('fold')}>Fold</button>
+            <button className="action-btn call" onClick={() => playerActionClick('call')}>Call {callAmount || BB}</button>
             <div className="raise-group">
-              <button className="action-btn raise" onClick={() => playerActionClick('raise')}>
-                Raise
-              </button>
-              <input
-                type="range"
-                className="raise-slider"
-                min={BB * 2}
-                max={Math.min(playerChips, INITIAL_CHIPS)}
-                value={raiseAmount}
-                onChange={e => setRaiseAmount(Number(e.target.value))}
-              />
+              <button className="action-btn raise" onClick={() => playerActionClick('raise')}>Raise</button>
+              <input type="range" className="raise-slider" min={BB * 2} max={Math.min(playerChips, INITIAL_CHIPS)}
+                value={raiseAmount} onChange={e => setRaiseAmount(Number(e.target.value))} />
               <span className="raise-value">{raiseAmount}</span>
             </div>
           </div>
-          <div className="hand-info">
-            Hand #{handNum} · {dealer === 0 ? 'You' : 'Opponent'} dealer · Phase: {phase}
-          </div>
+          <div className="hand-info">Hand #{handNum} · {dealer === 0 ? pName : oName} dealer · Phase: {phase}</div>
         </div>
       )}
 
-      {/* Next hand / Rematch */}
+      {mode === 'aivsai' && gameState === 'playing' && (
+        <div className="player-bar">
+          <div className="hand-info">Hand #{handNum} · {dealer === 0 ? pName : oName} dealer · Phase: {phase}</div>
+        </div>
+      )}
+
       {(phase === 'over' || gameState === 'gameover') && (
         <div className="next-hand-bar">
           {gameState === 'gameover' ? (
             <>
-              <span className="gameover-text">{playerChips <= 0 ? '💀 You lost the match' : '🏆 You won the match!'}</span>
+              <span className="gameover-text">{playerChips <= 0 ? `💀 ${pName} lost the match` : `🏆 ${pName} won the match!`}</span>
               <button className="action-btn call" onClick={resetMatch}>Play Again</button>
             </>
           ) : (
@@ -610,7 +572,6 @@ export default function Arena({ wallet }) {
         </div>
       )}
 
-      {/* Game log */}
       <div className="log-panel">
         <div className="log-panel-header">
           <span className="log-panel-title">Hand Log</span>
@@ -622,7 +583,7 @@ export default function Arena({ wallet }) {
             <div key={i} className={`log-entry log-${entry.type}`}>
               <span className="log-badge">{entry.label}</span>
               <div className="log-body">
-                <div className="log-label">{entry.type === 'player' ? 'You' : entry.type === 'ai' ? 'Opponent' : 'Table'}</div>
+                <div className="log-label">{entry.type === 'player' ? pName : entry.type === 'ai' ? oName : 'Table'}</div>
                 <div className={`log-action ${entry.type === 'player' ? 'clr-green' : entry.type === 'ai' ? 'clr-blue' : 'clr-gold'}`}>{entry.action}</div>
                 {entry.detail && <div className="log-detail">{entry.detail}</div>}
               </div>
