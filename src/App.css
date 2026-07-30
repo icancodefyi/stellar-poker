@@ -122,17 +122,25 @@
   line-height: 1.6;
 }
 
+.home-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 440px;
+  margin-bottom: 32px;
+}
+
 .hero-play-btn {
-  margin-top: 32px;
-  padding: 16px 40px;
+  padding: 16px 32px;
   border-radius: 12px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.25s;
   border: none;
   text-transform: uppercase;
-  letter-spacing: 2px;
+  letter-spacing: 1.5px;
   background: linear-gradient(135deg, var(--gold), var(--gold-dim));
   color: #070d07;
   box-shadow: 0 4px 25px var(--gold-glow);
@@ -142,6 +150,18 @@
 .hero-play-btn:hover {
   transform: translateY(-3px);
   box-shadow: 0 8px 35px var(--gold-glow);
+}
+
+.hero-play-btn.secondary {
+  background: transparent;
+  border: 1px solid var(--gold-dim);
+  color: var(--gold);
+  box-shadow: none;
+}
+
+.hero-play-btn.secondary:hover {
+  background: rgba(212, 168, 67, 0.08);
+  box-shadow: 0 0 20px var(--gold-glow);
 }
 
 .hero-line {
