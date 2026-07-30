@@ -100,7 +100,7 @@ export default function MultiplayerGame({ ws, playerId, playerName, onLeave }) {
               style={{ top: seat.top, left: seat.left }}
             >
               <div className="mp-info">
-                <span className="mp-label">{p.name} {isMe ? '(You)' : ''} {p.isAI ? '🤖' : ''}</span>
+                <span className="mp-label">{p.name} {isMe ? '(You)' : ''} {p.isAI ? (p.agentIcon || '🤖') + ' ' + (p.agentName || '') : ''}</span>
                 <span className="mp-chips">{p.chips} chips</span>
               </div>
               <div className="mp-cards">

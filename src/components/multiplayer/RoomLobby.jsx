@@ -4,6 +4,20 @@ import { AI_MODELS } from '../../lib/aiConfig';
 import MultiplayerGame from './MultiplayerGame';
 import './RoomLobby.css';
 
+const DEFAULT_AGENTS = [
+  { name: 'The Shark', model: 'llama', icon: '🦈', archetype: 'Aggressive' },
+  { name: 'The Rock', model: 'gpt', icon: '🪨', archetype: 'Tight' },
+  { name: 'The Bluffer', model: 'gemma', icon: '🎭', archetype: 'Bluffer' },
+  { name: 'The Math', model: 'gemma', icon: '🧮', archetype: 'Calculated' },
+  { name: 'The Maniac', model: 'llama', icon: '🔥', archetype: 'Maniac' },
+  { name: 'The Nit', model: 'gpt', icon: '🎯', archetype: 'Nit' },
+];
+
+const ALL_AGENTS = [
+  ...DEFAULT_AGENTS,
+  ...([]), // created agents injected below via prop
+];
+
 export default function RoomLobby({ createdAgents = [] }) {
   const [tab, setTab] = useState('create');
   const [playerName, setPlayerName] = useState('');
@@ -13,7 +27,12 @@ export default function RoomLobby({ createdAgents = [] }) {
   const guestId = useRef(`guest_${Date.now()}`);
   const playerId = guestId.current;
 
-  const ws = useWebSocket(playerName || 'Player', playerId, useAI, selectedAgent?.model || null);
+  const agentOptions = [
+    ...DEFAULT_AGENTS,
+    ...createdAgents.map(a => ({ name: a.name, model: a.model, icon: '🤖', archetype: a.archetypeName || a.archetype })),
+  ];
+
+  const ws = useWebSocket(playerName || 'Player', playerId, useAI, selectedAgent?.model || null, selectedAgent?.name || null, selectedAgent?.icon || null);
 
   if (ws.gameState || ws.room?.roomId) {
     return (
@@ -44,29 +63,27 @@ export default function RoomLobby({ createdAgents = [] }) {
           />
         </div>
 
-        {createdAgents.length > 0 && (
-          <div className="ai-toggle-group">
-            <label className="ai-toggle">
-              <input type="checkbox" checked={useAI} onChange={e => setUseAI(e.target.checked)} />
-              <span>Auto-play with AI Agent</span>
-            </label>
-            {useAI && (
-              <select className="agent-select" value={selectedAgent?.agentId || ''}
-                onChange={e => {
-                  const agent = createdAgents.find(a => String(a.agentId) === e.target.value);
-                  setSelectedAgent(agent || null);
-                }}
-              >
-                <option value="">Select an agent...</option>
-                {createdAgents.map(a => (
-                  <option key={a.agentId} value={a.agentId}>
-                    {a.name} ({AI_MODELS[a.model]?.name || a.model})
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
+        <div className="ai-toggle-group">
+          <label className="ai-toggle">
+            <input type="checkbox" checked={useAI} onChange={e => setUseAI(e.target.checked)} />
+            <span>Auto-play with AI Agent</span>
+          </label>
+          {useAI && (
+            <select className="agent-select" value={selectedAgent?.name || ''}
+              onChange={e => {
+                const agent = agentOptions.find(a => a.name === e.target.value);
+                setSelectedAgent(agent || null);
+              }}
+            >
+              <option value="">Select an agent...</option>
+              {agentOptions.map((a, i) => (
+                <option key={i} value={a.name}>
+                  {a.icon} {a.name} ({AI_MODELS[a.model]?.icon} {AI_MODELS[a.model]?.name})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
 
         <div className="room-tabs">
           <button className={`room-tab ${tab === 'create' ? 'active' : ''}`} onClick={() => setTab('create')}>Create Room</button>

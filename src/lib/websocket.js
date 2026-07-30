@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
 
-export function useWebSocket(playerName, playerId, isAI = false, agentModel = null) {
+export function useWebSocket(playerName, playerId, isAI = false, agentModel = null, agentName = null, agentIcon = null) {
   const [connected, setConnected] = useState(false);
   const [room, setRoom] = useState(null);
   const [gameState, setGameState] = useState(null);
@@ -61,13 +61,13 @@ export function useWebSocket(playerName, playerId, isAI = false, agentModel = nu
 
   const createRoom = useCallback(() => {
     connect();
-    setTimeout(() => send({ type: 'create_room', playerName, playerId, isAI, agentModel }), 300);
-  }, [connect, send, playerName, playerId, isAI, agentModel]);
+    setTimeout(() => send({ type: 'create_room', playerName, playerId, isAI, agentModel, agentName, agentIcon }), 300);
+  }, [connect, send, playerName, playerId, isAI, agentModel, agentName, agentIcon]);
 
   const joinRoom = useCallback((roomId) => {
     connect();
-    setTimeout(() => send({ type: 'join_room', roomId, playerName, playerId, isAI, agentModel }), 300);
-  }, [connect, send, playerName, playerId, isAI, agentModel]);
+    setTimeout(() => send({ type: 'join_room', roomId, playerName, playerId, isAI, agentModel, agentName, agentIcon }), 300);
+  }, [connect, send, playerName, playerId, isAI, agentModel, agentName, agentIcon]);
 
   const startGame = useCallback(() => {
     send({ type: 'start_game', roomId: room?.roomId });
