@@ -1,670 +1,379 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getAIDecision } from '../../lib/aiEngine';
 import { AI_MODELS } from '../../lib/aiConfig';
-import {
-  createGame,
-  placeBet,
-  foldAgent,
-  advancePhase,
-  distributePot,
-  getTxCount,
-  getTx,
-  getContractId,
-  TX_TYPES,
-} from '../../lib/stellar';
+import { recordResult, getContractId } from '../../lib/stellar';
+import { getMaxPlayers, getInitialBalance, getSmallBlind, getBigBlind, createDeck, cardStr, cardColor, evaluateHand } from '../../lib/pokerUtils';
 import './Arena.css';
 
-const INITIAL_BALANCE = 100;
-const SMALL_BLIND = 5;
-const BIG_BLIND = 10;
+const MAX_PLAYERS = getMaxPlayers();
+const INITIAL = getInitialBalance();
+const SB = getSmallBlind();
+const BB = getBigBlind();
+const BUY_IN = 50;
 
-const SUITS = ['♠', '♥', '♦', '♣'];
-const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const SEAT_POS = [
+  { top: '5%', left: '50%' },
+  { top: '25%', left: '5%' },
+  { top: '60%', left: '5%' },
+  { top: '80%', left: '50%' },
+  { top: '60%', left: '88%' },
+  { top: '25%', left: '88%' },
+];
 
-function createDeck() {
-  const deck = [];
-  for (const suit of SUITS) {
-    for (const rank of RANKS) {
-      deck.push({ suit, rank });
-    }
-  }
-  return deck.sort(() => Math.random() - 0.5);
-}
-
-function cardStr(c) { return `${c.rank}${c.suit}`; }
-function cardColor(c) { return c.suit === '♥' || c.suit === '♦' ? 'red' : 'black'; }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-function LogEntry({ entry }) {
-  const ts = new Date(entry.ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 });
-  return (
-    <div className={`log-entry log-${entry.type}`}>
-      <span className="log-time">{ts}</span>
-      <span className={`log-badge log-badge-${entry.type}`}>{entry.icon}</span>
-      <div className="log-body">
-        <div className="log-label">{entry.label}</div>
-        <div className="log-action">{entry.action}</div>
-        {entry.detail && <div className="log-detail">{entry.detail}</div>}
-        {entry.timing != null && <div className="log-timing">{entry.timing}ms</div>}
-      </div>
-    </div>
-  );
-}
-
-function TxEntry({ tx }) {
-  const ts = tx.timestamp ? new Date(tx.timestamp * 1000).toLocaleTimeString('en-US', { hour12: false }) : '';
-  return (
-    <div className="tx-entry">
-      <span className="tx-type">{TX_TYPES[tx.tx_type] || 'TX'}</span>
-      <span className="tx-desc">{tx.description}</span>
-      <span className="tx-amount">{tx.amount ? `${tx.amount / 10000000} XLM` : ''}</span>
-      <span className="tx-time">{ts}</span>
-    </div>
-  );
-}
-
-export default function Arena({ ai, wallet }) {
-  const [gameStarted, setGameStarted] = useState(false);
+export default function Arena({ agents, wallet }) {
+  const [gameRunning, setGameRunning] = useState(false);
   const [deck, setDeck] = useState([]);
-  const [playerHand, setPlayerHand] = useState([]);
-  const [aiHand, setAiHand] = useState([]);
-  const [communityCards, setCommunityCards] = useState([]);
+  const [hands, setHands] = useState({});
+  const [community, setCommunity] = useState([]);
   const [pot, setPot] = useState(0);
-  const [playerChips, setPlayerChips] = useState(INITIAL_BALANCE);
-  const [aiChips, setAiChips] = useState(INITIAL_BALANCE);
+  const [chips, setChips] = useState({});
   const [phase, setPhase] = useState('idle');
+  const [activePlayers, setActivePlayers] = useState({});
   const [message, setMessage] = useState('');
-  const [showdown, setShowdown] = useState(false);
-  const [winner, setWinner] = useState(null);
-  const [isAIThinking, setIsAIThinking] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('llama');
+  const [showHands, setShowHands] = useState(false);
+  const [winnerId, setWinnerId] = useState(null);
+  const [isThinking, setIsThinking] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [logEntries, setLogEntries] = useState([]);
-  const [mode, setMode] = useState(null);
-  const [contractGameId, setContractGameId] = useState(null);
-  const [txPending, setTxPending] = useState(false);
-  const [agent1Id, setAgent1Id] = useState(null);
-  const [agent2Id, setAgent2Id] = useState(null);
-  const [txHistory, setTxHistory] = useState([]);
+  const [settleResult, setSettleResult] = useState(null);
+  const [gameCount, setGameCount] = useState(0);
   const logRef = useRef(null);
-  const txRef = useRef(null);
-
-  const addLog = useCallback((entry) => {
-    setLogEntries(prev => [...prev, { ...entry, ts: Date.now() }]);
-  }, []);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logEntries]);
 
-  useEffect(() => {
-    if (txRef.current) txRef.current.scrollTop = txRef.current.scrollHeight;
-  }, [txHistory]);
-
-  const logPhase = (name) => addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: name.toUpperCase() });
-  const logPlayer = (action, detail) => addLog({ type: 'player', icon: '🎯', label: 'YOU', action: action.toUpperCase(), detail });
-  const logAI = (modelId, action, detail, timing, raw) => addLog({
-    type: 'ai',
-    icon: AI_MODELS[modelId]?.icon || '🤖',
-    label: AI_MODELS[modelId]?.name || 'AI',
-    action: action.toUpperCase(),
-    detail,
-    timing,
-    raw,
-  });
-  const logChain = (action, detail) => addLog({
-    type: 'system',
-    icon: '⛓️',
-    label: 'BLOCKCHAIN',
-    action,
-    detail,
-  });
-
-  const fetchTxHistory = useCallback(async () => {
-    try {
-      const count = await getTxCount();
-      const txs = [];
-      const start = Math.max(0, Number(count) - 20);
-      for (let i = start; i < Number(count); i++) {
-        try {
-          const tx = await getTx(i);
-          if (tx) txs.push(tx);
-        } catch {}
-      }
-      setTxHistory(txs.reverse());
-    } catch {}
-  }, []);
-
-  const evaluateWinner = (pHand, aHand, commCards) => {
-    const pScore = [...pHand, ...commCards].reduce((s, c) => s + RANKS.indexOf(c.rank), 0);
-    const aScore = [...aHand, ...commCards].reduce((s, c) => s + RANKS.indexOf(c.rank), 0);
-    return pScore > aScore ? 'player' : aScore > pScore ? 'ai' : 'tie';
+  const addLog = (entry) => {
+    setLogEntries(prev => [...prev, { ...entry, ts: Date.now() }]);
   };
 
-  const startGame = useCallback(async (gameMode) => {
-    setMode(gameMode);
-    const newDeck = createDeck();
-    setDeck(newDeck);
-    setPlayerHand([newDeck[0], newDeck[1]]);
-    setAiHand([newDeck[2], newDeck[3]]);
-    setCommunityCards([]);
-    setPot(SMALL_BLIND + BIG_BLIND);
-    setPlayerChips(INITIAL_BALANCE - SMALL_BLIND);
-    setAiChips(INITIAL_BALANCE - BIG_BLIND);
-    setPhase('preflop');
-    setShowdown(false);
-    setWinner(null);
-    setLogEntries([]);
-    setGameStarted(true);
-    setIsAIThinking(false);
-    setTxHistory([]);
-
-    addLog({ type: 'system', icon: '🎰', label: 'SYSTEM', action: `${gameMode === 'ai-vs-ai' ? 'AI vs AI' : 'Player vs AI'} match started`, detail: `Buy-in: ${INITIAL_BALANCE} XLM · Blinds: ${SMALL_BLIND}/${BIG_BLIND}` });
-    addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Cards dealt', detail: `P1: ${cardStr(newDeck[0])}, ${cardStr(newDeck[1])} · P2: ${cardStr(newDeck[2])}, ${cardStr(newDeck[3])}` });
-    logPhase('preflop');
-
-    try {
-      setTxPending(true);
-      logChain('Creating game on-chain...', `Contract: ${getContractId().slice(0, 12)}...`);
-      const txResult = await createGame(INITIAL_BALANCE * 10000000);
-      logChain('Game created on-chain', `TX: ${txResult.hash?.slice(0, 16)}...`);
-      setContractGameId(0);
-      setAgent1Id(0);
-      setAgent2Id(1);
-      setAgent1Balance(INITIAL_BALANCE);
-      setAgent2Balance(INITIAL_BALANCE);
-    } catch (err) {
-      logChain('TX failed (demo mode)', err.message?.slice(0, 60));
-      setContractGameId(0);
-      setAgent1Id(0);
-      setAgent2Id(1);
-    } finally {
-      setTxPending(false);
-    }
-
-    if (gameMode === 'ai-vs-ai') {
-      runAIVsAI(newDeck, [newDeck[0], newDeck[1]], [newDeck[2], newDeck[3]], [], SMALL_BLIND + BIG_BLIND, INITIAL_BALANCE - SMALL_BLIND, INITIAL_BALANCE - BIG_BLIND, 'preflop');
-    } else {
-      setMessage('Your move');
-    }
-  }, [selectedModel, addLog, logChain]);
-
-  const placeOnChainBet = async (agentId, amount) => {
-    try {
-      setTxPending(true);
-      logChain('Placing bet on-chain...', `${amount} XLM`);
-      await placeBet(0, agentId, amount * 10000000);
-      logChain('Bet confirmed on-chain', `TX confirmed`);
-      return true;
-    } catch (err) {
-      logChain('Bet TX failed (demo mode)', err.message?.slice(0, 60));
-      return false;
-    } finally {
-      setTxPending(false);
-    }
-  };
-
-  const foldOnChain = async (agentId) => {
-    try {
-      setTxPending(true);
-      logChain('Recording fold on-chain...', '');
-      await foldAgent(0, agentId);
-      logChain('Fold recorded on-chain', `TX confirmed`);
-    } catch (err) {
-      logChain('Fold TX failed (demo mode)', err.message?.slice(0, 60));
-    } finally {
-      setTxPending(false);
-    }
-  };
-
-  const distributeOnChain = async (winnerId) => {
-    try {
-      setTxPending(true);
-      logChain('Distributing pot on-chain...', `Winner gets ${pot} XLM`);
-      await distributePot(0, winnerId);
-      logChain('Pot distributed on-chain', `TX confirmed`);
-      fetchTxHistory();
-    } catch (err) {
-      logChain('Distribution TX failed (demo mode)', err.message?.slice(0, 60));
-    } finally {
-      setTxPending(false);
-    }
-  };
-
-  const advanceOnChain = async () => {
-    try {
-      setTxPending(true);
-      logChain('Advancing phase on-chain...', `${phase} → next`);
-      await advancePhase(0);
-      logChain('Phase advanced on-chain', `TX confirmed`);
-    } catch (err) {
-      logChain('Advance TX failed (demo mode)', err.message?.slice(0, 60));
-    } finally {
-      setTxPending(false);
-    }
-  };
-
-  const runAIVsAI = async (currentDeck, pHand, aHand, currentComm, currentPot, pChips, aChips, currentPhase) => {
-    const modelId = selectedModel;
-    let comm = [...currentComm];
-    let pot = currentPot;
-    let pC = pChips;
-    let aC = aChips;
-    let ph = currentPhase;
-
-    while (ph !== 'showdown') {
-      setIsAIThinking(true);
-      setMessage(`Player 2 (${AI_MODELS[modelId]?.name}) thinking...`);
-      addLog({ type: 'ai', icon: AI_MODELS[modelId]?.icon, label: AI_MODELS[modelId]?.name, action: 'Thinking...', detail: `Phase: ${ph} · Pot: ${pot} XLM` });
-
-      const decision2 = await getAIDecision(modelId, aHand, comm, pot, pC, aC, ph, null);
-      const raise2 = decision2.action === 'raise' ? `+${decision2.amount} XLM` : '';
-      logAI(modelId, decision2.action, raise2, decision2.latencyMs, decision2.raw);
-
-      if (decision2.action !== 'fold') {
-        const betAmount = decision2.action === 'raise' ? decision2.amount : BIG_BLIND;
-        await placeOnChainBet(1, betAmount);
-      }
-
-      if (decision2.action === 'fold') {
-        setWinner('player');
-        setPlayerChips(pC + pot);
-        setMessage('Player 1 wins! Player 2 folded.');
-        addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'GAME OVER', detail: `Player 1 wins ${pot} XLM — Player 2 folded` });
-        await distributeOnChain(0);
-        setIsAIThinking(false);
-        return;
-      }
-      if (decision2.action === 'raise') {
-        aC -= decision2.amount;
-        pot += decision2.amount;
-        setAiChips(aC);
-        setPot(pot);
-      }
-
-      await wait(400);
-
-      setIsAIThinking(true);
-      setMessage(`Player 1 (${AI_MODELS[modelId]?.name}) thinking...`);
-      addLog({ type: 'ai', icon: AI_MODELS[modelId]?.icon, label: AI_MODELS[modelId]?.name, action: 'Thinking...', detail: `Phase: ${ph} · Pot: ${pot} XLM` });
-
-      const decision1 = await getAIDecision(modelId, pHand, comm, pot, pC, aC, ph, decision2.action.toUpperCase());
-      const raise1 = decision1.action === 'raise' ? `+${decision1.amount} XLM` : '';
-      logAI(modelId, decision1.action, raise1, decision1.latencyMs, decision1.raw);
-
-      if (decision1.action !== 'fold') {
-        const betAmount = decision1.action === 'raise' ? decision1.amount : BIG_BLIND;
-        await placeOnChainBet(0, betAmount);
-      }
-
-      if (decision1.action === 'fold') {
-        setWinner('ai');
-        setAiChips(aC + pot);
-        setMessage('Player 2 wins! Player 1 folded.');
-        addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'GAME OVER', detail: `Player 2 wins ${pot} XLM — Player 1 folded` });
-        await distributeOnChain(1);
-        setIsAIThinking(false);
-        return;
-      }
-      if (decision1.action === 'raise') {
-        pC -= decision1.amount;
-        pot += decision1.amount;
-        setPlayerChips(pC);
-        setPot(pot);
-      }
-
-      await wait(400);
-
-      setIsAIThinking(false);
-      setMessage('Dealing...');
-      await advanceOnChain();
-
-      const newComm = [...comm];
-      let nextPhase = ph;
-      if (ph === 'preflop') {
-        newComm.push(currentDeck[4], currentDeck[5], currentDeck[6]);
-        nextPhase = 'flop';
-        logPhase('flop');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Community cards', detail: newComm.map(cardStr).join(' ') });
-      } else if (ph === 'flop') {
-        newComm.push(currentDeck[7]);
-        nextPhase = 'turn';
-        logPhase('turn');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Turn card', detail: cardStr(currentDeck[7]) });
-      } else if (ph === 'turn') {
-        newComm.push(currentDeck[8]);
-        nextPhase = 'river';
-        logPhase('river');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'River card', detail: cardStr(currentDeck[8]) });
-      } else if (ph === 'river') {
-        nextPhase = 'showdown';
-      }
-
-      comm = newComm;
-      ph = nextPhase;
-      setCommunityCards(comm);
-      setPhase(ph);
-
-      if (ph === 'showdown') {
-        setShowdown(true);
-        const result = evaluateWinner(pHand, aHand, comm);
-        setWinner(result);
-        if (result === 'player') {
-          setPlayerChips(pC + pot);
-          setMessage('Player 1 wins!');
-          addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Player 1 wins ${pot} XLM!` });
-          await distributeOnChain(0);
-        } else if (result === 'ai') {
-          setAiChips(aC + pot);
-          setMessage('Player 2 wins!');
-          addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Player 2 wins ${pot} XLM` });
-          await distributeOnChain(1);
-        } else {
-          setPlayerChips(pC + pot / 2);
-          setAiChips(aC + pot / 2);
-          setMessage('Split pot!');
-          addLog({ type: 'system', icon: '🤝', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Split pot — ${pot / 2} XLM each` });
-        }
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Player 1 hand', detail: pHand.map(cardStr).join(' ') });
-        addLog({ type: 'system', icon: '🤖', label: 'SYSTEM', action: 'Player 2 hand', detail: aHand.map(cardStr).join(' ') });
-      }
-
-      await wait(300);
-    }
-
-    setIsAIThinking(false);
-  };
-
-  const handlePlayerAction = async (action) => {
-    if (phase === 'showdown' || winner || isAIThinking) return;
-
-    const raiseAmount = action === 'raise' ? 20 : 0;
-    logPlayer(action, action === 'raise' ? `Raising +${raiseAmount} XLM` : action.toUpperCase());
-
-    if (action === 'fold') {
-      setWinner('ai');
-      setAiChips(prev => prev + pot);
-      setMessage(`${ai?.name || 'Opponent'} wins! You folded.`);
-      addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'GAME OVER', detail: `${ai?.name || 'Opponent'} wins — you folded` });
-      await foldOnChain(0);
-      return;
-    }
-
-    setPlayerChips(prev => prev - raiseAmount);
-    setPot(prev => prev + raiseAmount);
-    await placeOnChainBet(0, raiseAmount || BIG_BLIND);
-
-    setIsAIThinking(true);
-    setMessage(`${ai?.name || 'AI'} is thinking...`);
-    addLog({ type: 'ai', icon: AI_MODELS[selectedModel]?.icon, label: AI_MODELS[selectedModel]?.name, action: 'Thinking...', detail: `Facing ${action.toUpperCase()}${raiseAmount ? ` ${raiseAmount}` : ''}` });
-
-    const aiDecision = await getAIDecision(
-      selectedModel,
-      aiHand,
-      communityCards,
-      pot + raiseAmount,
-      playerChips - raiseAmount,
-      aiChips,
-      phase,
-      action.toUpperCase()
-    );
-
-    const raiseInfo = aiDecision.action === 'raise' ? `+${aiDecision.amount} XLM` : '';
-    logAI(selectedModel, aiDecision.action, raiseInfo, aiDecision.latencyMs, aiDecision.raw);
-
-    if (aiDecision.action !== 'fold') {
-      const aiBetAmount = aiDecision.action === 'raise' ? aiDecision.amount : BIG_BLIND;
-      await placeOnChainBet(1, aiBetAmount);
-    }
-
-    if (aiDecision.action === 'fold') {
-      setWinner('player');
-      setPlayerChips(prev => prev + pot);
-      setMessage('You win! Opponent folded.');
-      addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'GAME OVER', detail: 'You win — opponent folded' });
-      setIsAIThinking(false);
-      return;
-    }
-
-    if (aiDecision.action === 'raise') {
-      setAiChips(prev => prev - aiDecision.amount);
-      setPot(prev => prev + aiDecision.amount);
-    }
-
-    setIsAIThinking(false);
-    await wait(500);
-
-    await advanceOnChain();
-
-    setDeck(prev => {
-      const newDeck = [...prev];
-      let nextPhase = phase;
-      const newComm = [...communityCards];
-
-      if (phase === 'preflop') {
-        newComm.push(newDeck[4], newDeck[5], newDeck[6]);
-        nextPhase = 'flop';
-        logPhase('flop');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Community cards', detail: newComm.map(cardStr).join(' ') });
-      } else if (phase === 'flop') {
-        newComm.push(newDeck[7]);
-        nextPhase = 'turn';
-        logPhase('turn');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Turn card', detail: cardStr(newDeck[7]) });
-      } else if (phase === 'turn') {
-        newComm.push(newDeck[8]);
-        nextPhase = 'river';
-        logPhase('river');
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'River card', detail: cardStr(newDeck[8]) });
-      } else if (phase === 'river') {
-        nextPhase = 'showdown';
-        setShowdown(true);
-        const result = evaluateWinner(playerHand, aiHand, [...communityCards, ...newComm]);
-        setWinner(result);
-        if (result === 'player') {
-          setPlayerChips(prev => prev + pot);
-          setMessage('You win!');
-          addLog({ type: 'system', icon: '🏆', label: 'SYSTEM', action: 'SHOWDOWN', detail: `You win ${pot} XLM!` });
-          distributeOnChain(0);
-        } else if (result === 'ai') {
-          setAiChips(prev => prev + pot);
-          setMessage('Opponent wins!');
-          addLog({ type: 'system', icon: '💀', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Opponent wins ${pot} XLM` });
-          distributeOnChain(1);
-        } else {
-          setPlayerChips(prev => prev + pot / 2);
-          setAiChips(prev => prev + pot / 2);
-          setMessage('Split pot!');
-          addLog({ type: 'system', icon: '🤝', label: 'SYSTEM', action: 'SHOWDOWN', detail: `Split pot — ${pot / 2} XLM each` });
-        }
-        addLog({ type: 'system', icon: '🃏', label: 'SYSTEM', action: 'Your hand', detail: playerHand.map(cardStr).join(' ') });
-        addLog({ type: 'system', icon: '🤖', label: 'SYSTEM', action: 'Opponent hand', detail: aiHand.map(cardStr).join(' ') });
-        return newDeck;
-      }
-
-      setCommunityCards(newComm);
-      setPhase(nextPhase);
-      setMessage('Your move');
-      return newDeck;
+  const logAI = (idx, action, detail, timing) => {
+    const modelId = agents[idx]?.model || 'gemma';
+    addLog({
+      type: 'ai',
+      icon: AI_MODELS[modelId]?.icon || '🤖',
+      label: agents[idx]?.name || `Seat ${idx + 1}`,
+      action: action.toUpperCase(),
+      detail,
+      timing,
     });
   };
 
-  const lobby = (
-    <div className="arena-lobby">
-      <div className="lobby-card">
-        <div className="lobby-icon">♠</div>
-        <h2>Enter the Arena</h2>
+  const logSystem = (action, detail) => addLog({
+    type: 'system', icon: '🎯', label: 'SYSTEM', action, detail,
+  });
 
-        <div className="contract-badge">
-          <span className="contract-label">On-Chain Contract</span>
-          <span className="contract-id">{getContractId().slice(0, 16)}...</span>
-        </div>
+  const logSettle = (action, detail) => addLog({
+    type: 'system', icon: '⛓️', label: 'BLOCKCHAIN', action, detail,
+  });
 
-        <div className="model-selector">
-          <label>Opponent Model</label>
-          <div className="model-options">
-            {Object.entries(AI_MODELS).map(([key, model]) => (
-              <button
-                key={key}
-                className={`model-option ${selectedModel === key ? 'selected' : ''}`}
-                onClick={() => setSelectedModel(key)}
-              >
-                <span className="model-icon">{model.icon}</span>
-                <span className="model-name">{model.name}</span>
-                <span className="model-speed">{model.speed}</span>
-              </button>
-            ))}
+  const getOnChainAgentId = (idx) => {
+    const a = agents[idx];
+    return a?.agentId != null ? a.agentId : null;
+  };
+
+  const isReal = (idx) => wallet && getOnChainAgentId(idx) != null;
+
+  const startGame = async () => {
+    if (agents.length < 2) { setMessage('Need at least 2 AI agents'); return; }
+
+    const newDeck = createDeck();
+    const newHands = {};
+    const initialActive = {};
+    const initialChips = {};
+    for (let i = 0; i < agents.length; i++) {
+      newHands[i] = [newDeck[i * 2], newDeck[i * 2 + 1]];
+      initialActive[i] = true;
+      initialChips[i] = INITIAL;
+    }
+
+    setDeck(newDeck);
+    setHands(newHands);
+    setCommunity([]);
+    setPot(0);
+    setChips(initialChips);
+    setActivePlayers(initialActive);
+    setPhase('preflop');
+    setShowHands(false);
+    setWinnerId(null);
+    setSettleResult(null);
+    setGameRunning(true);
+
+    logSystem('Match started', `${agents.length} players · Buy-in: ${BUY_IN} XLM each`);
+    for (let i = 0; i < agents.length; i++) {
+      const marker = isReal(i) ? ' (on-chain)' : ' (demo)';
+      logAI(i, 'DEALT', `${cardStr(newHands[i][0])} ${cardStr(newHands[i][1])}${marker}`, null);
+    }
+
+    addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: 'PREFLOP' });
+    setTimeout(() => runHand(newDeck, newHands, [], 0, initialChips, initialActive, 'preflop'), 1000);
+  };
+
+  const runHand = async (currentDeck, currentHands, currentComm, currentPot, currentChips, currentActive, phaseName) => {
+    const active = { ...currentActive };
+    const chips = { ...currentChips };
+    let pot = currentPot;
+    let comm = [...currentComm];
+    let ph = phaseName;
+    let deckIdx = 12;
+
+    // Post blinds
+    if (ph === 'preflop') {
+      const bbIdx = 0, sbIdx = 1;
+      const bbAmt = Math.min(BB, chips[bbIdx] || 0);
+      const sbAmt = Math.min(SB, chips[sbIdx] || 0);
+      chips[bbIdx] = (chips[bbIdx] || 0) - bbAmt;
+      chips[sbIdx] = (chips[sbIdx] || 0) - sbAmt;
+      pot += bbAmt + sbAmt;
+      logSystem('BLINDS', `BB: ${bbAmt} (${agents[bbIdx]?.name}) · SB: ${sbAmt} (${agents[sbIdx]?.name})`);
+    }
+
+    // Betting round
+    for (let i = 0; i < agents.length; i++) {
+      if (!active[i] || ph === 'over') break;
+      const name = agents[i]?.name || `Seat ${i + 1}`;
+      setIsThinking(true);
+      setMessage(`${name} thinking...`);
+
+      const decision = await getAIDecision(
+        agents[i]?.model || 'gemma',
+        currentHands[i],
+        comm,
+        pot,
+        chips[0] || 0,
+        chips[i] || 0,
+        ph,
+        null
+      );
+
+      if (decision.action === 'fold') {
+        active[i] = false;
+        logAI(i, decision.action, decision.action === 'raise' ? `+${decision.amount}` : '', decision.latencyMs);
+        logSystem('FOLD', `${name} folded`);
+
+        const remaining = Object.values(active).filter(Boolean).length;
+        if (remaining <= 1) {
+          const last = Object.entries(active).find(([_, v]) => v);
+          if (last) {
+            const winner = parseInt(last[0]);
+            chips[winner] = (chips[winner] || 0) + pot;
+            setWinnerId(winner);
+            setShowHands(true);
+            setChips(chips);
+            setPhase('over');
+            setIsThinking(false);
+            setMessage(`${agents[winner]?.name} wins — all others folded!`);
+            await settleHand(winner, []);
+            return;
+          }
+        }
+        continue;
+      }
+
+      if (decision.action === 'raise' || decision.action === 'call') {
+        const betAmt = decision.action === 'raise' ? Math.min(decision.amount, chips[i] || 0) : Math.min(BB, chips[i] || 0);
+        chips[i] = (chips[i] || 0) - betAmt;
+        pot += betAmt;
+        logAI(i, decision.action, `${betAmt} XLM`, decision.latencyMs);
+      }
+      setChips({ ...chips });
+      setPot(pot);
+      await wait(200);
+    }
+
+    setIsThinking(false);
+    setMessage('Dealing...');
+
+    // Advance
+    let nextPhase = ph;
+    if (ph === 'preflop') { comm = [currentDeck[deckIdx++], currentDeck[deckIdx++], currentDeck[deckIdx++]]; nextPhase = 'flop'; }
+    else if (ph === 'flop') { comm.push(currentDeck[deckIdx++]); nextPhase = 'turn'; }
+    else if (ph === 'turn') { comm.push(currentDeck[deckIdx++]); nextPhase = 'river'; }
+    else if (ph === 'river') { nextPhase = 'showdown'; }
+
+    setCommunity(comm);
+    setPhase(nextPhase);
+    addLog({ type: 'phase', icon: '🃏', label: 'PHASE', action: nextPhase.toUpperCase() });
+
+    if (nextPhase === 'showdown') {
+      setShowHands(true);
+      let bestIdx = -1, bestScore = -1;
+      const losers = [];
+      for (let i = 0; i < agents.length; i++) {
+        if (!active[i]) continue;
+        const ev = evaluateHand(currentHands[i], comm);
+        const total = ev.score + (ev.flush ? 100 : 0) + (ev.quads * 50) + (ev.trips * 30) + (ev.pairs * 10);
+        if (total > bestScore) { bestScore = total; bestIdx = i; }
+      }
+
+      if (bestIdx >= 0) {
+        for (let i = 0; i < agents.length; i++) {
+          if (active[i] && i !== bestIdx) losers.push(i);
+        }
+        chips[bestIdx] = (chips[bestIdx] || 0) + pot;
+        setWinnerId(bestIdx);
+        setChips({ ...chips });
+        setMessage(`${agents[bestIdx]?.name} wins ${pot} XLM!`);
+
+        logSystem('SHOWDOWN', `Winner: ${agents[bestIdx]?.name} takes ${pot} XLM`);
+        for (let i = 0; i < agents.length; i++) {
+          if (active[i]) {
+            logSystem('HAND', `${agents[i]?.name}: ${cardStr(currentHands[i][0])} ${cardStr(currentHands[i][1])}`);
+          }
+        }
+
+        await settleHand(bestIdx, losers);
+      }
+      setPhase('over');
+    } else {
+      setTimeout(() => runHand(currentDeck, currentHands, comm, pot, chips, active, nextPhase), 1000);
+    }
+  };
+
+  const settleHand = async (winner, losers) => {
+    logSettle('Settling hand on-chain...', '');
+    for (const idx of [winner, ...losers]) {
+      if (!isReal(idx)) continue;
+      const won = idx === winner;
+      const delta = won ? BUY_IN : -BUY_IN;
+      const agentId = getOnChainAgentId(idx);
+      try {
+        setSettling(true);
+        const result = await recordResult(agentId, delta * 10000000, won);
+        setSettleResult({ agent: agents[idx]?.name, delta, won, hash: result.hash });
+        logSettle(won ? 'WINNER' : 'LOSER', `${agents[idx]?.name}: ${won ? '+' : ''}${delta} XLM · TX: ${result.hash?.slice(0, 16)}...`);
+        setGameCount(prev => prev + 1);
+      } catch (err) {
+        logSettle('FAILED', `Agent ${agentId}: ${err.message?.slice(0, 60)}`);
+      } finally {
+        setSettling(false);
+      }
+    }
+  };
+
+  const playAgain = () => {
+    setGameRunning(false);
+  };
+
+  if (!gameRunning) {
+    return (
+      <div className="arena-lobby">
+        <div className="lobby-card">
+          <div className="lobby-icon">♠</div>
+          <h2>AI Poker Arena</h2>
+          <div className="contract-badge">
+            <span className="contract-label">On-Chain Contract</span>
+            <span className="contract-id">{getContractId().slice(0, 16)}...</span>
           </div>
-        </div>
-
-        <div className="lobby-details">
-          <span>Buy-in: {INITIAL_BALANCE} XLM</span>
-          <span>Blinds: {SMALL_BLIND}/{BIG_BLIND}</span>
-        </div>
-
-        <div className="mode-buttons">
-          <button className="arena-btn" onClick={() => startGame('player-vs-ai')}>
-            You vs AI
+          <div className="lobby-details">
+            <span>Buy-in: {BUY_IN} XLM/hand</span>
+            <span>Blinds: {SB}/{BB}</span>
+            <span>Players: {agents.length} / {MAX_PLAYERS}</span>
+          </div>
+          {settleResult && (
+            <div className="settle-badge">
+              <span className="settle-label">Last Settlement</span>
+              <span className="settle-detail">
+                {settleResult.agent}: {settleResult.won ? '+' : ''}{settleResult.delta} XLM
+              </span>
+              <span className="settle-tx">TX: {settleResult.hash?.slice(0, 16)}...</span>
+            </div>
+          )}
+          <button className="arena-btn" onClick={startGame}>
+            {gameCount > 0 ? 'Play Another Hand' : 'Start 6-Player Match'}
           </button>
-          <button className="arena-btn ai-vs-ai-btn" onClick={() => startGame('ai-vs-ai')}>
-            AI vs AI
-          </button>
+          {message && <div className="game-message">{message}</div>}
         </div>
       </div>
-    </div>
-  );
+    );
+  }
 
-  const table = (
+  return (
     <div className="arena-game">
       <div className="poker-table-wrap">
-        <div className="poker-table">
-          <div className="player-seat opponent">
-            <div className="player-info">
-              <span className="player-name">
-                {mode === 'ai-vs-ai' ? `🤖 Player 2 (${AI_MODELS[selectedModel]?.name})` : `🤖 ${AI_MODELS[selectedModel]?.name || 'AI'}`}
-              </span>
-              <span className="player-chips">{aiChips} XLM</span>
-              <span className="agent-id">Agent #{agent2Id}</span>
-            </div>
-            <div className="hand-cards">
-              {aiHand.map((card, i) => (
-                <div key={i} className={`card ${showdown ? 'revealed' : 'hidden'}`}>
-                  {showdown ? (
-                    <span className={`card-content ${cardColor(card)}`}>{cardStr(card)}</span>
-                  ) : (
-                    <span className="card-back">?</span>
-                  )}
+        <div className="poker-table-6max">
+          {agents.map((agent, idx) => {
+            const seat = SEAT_POS[idx] || { top: '50%', left: '50%' };
+            const isActive = activePlayers[idx];
+            const isWinner = winnerId === idx;
+            return (
+              <div key={idx}
+                className={`player-seat-6 ${!isActive ? 'folded' : ''} ${isWinner ? 'winner' : ''}`}
+                style={{ top: seat.top, left: seat.left }}
+              >
+                <div className="seat-info">
+                  <span className="seat-label">
+                    {agent.name || `Seat ${idx + 1}`}
+                  </span>
+                  <span className="seat-chips">{chips[idx] || 0} XLM</span>
+                  <span className="agent-id">{isReal(idx) ? '⛓️ on-chain' : '💻 demo'}</span>
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="seat-cards">
+                  {hands[idx]?.map((card, ci) => (
+                    <div key={ci} className={`card ${showHands ? 'revealed' : 'hidden'}`}>
+                      <span className={`card-content ${cardColor(card)}`}>
+                        {showHands ? cardStr(card) : '?'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
 
-          <div className="community">
-            <div className="pot-display">
+          <div className="community-6max">
+            <div className="pot-display-6">
               <span className="pot-label">POT</span>
               <span className="pot-amount">{pot} XLM</span>
             </div>
-            <div className="community-cards">
-              {communityCards.map((card, i) => (
-                <div key={i} className="card revealed">
-                  <span className={`card-content ${cardColor(card)}`}>{cardStr(card)}</span>
-                </div>
-              ))}
-              {Array.from({ length: 5 - communityCards.length }).map((_, i) => (
-                <div key={`e-${i}`} className="card empty"><span>?</span></div>
-              ))}
-            </div>
-          </div>
-
-          <div className="player-seat you">
-            <div className="hand-cards">
-              {playerHand.map((card, i) => (
-                <div key={i} className="card revealed">
-                  <span className={`card-content ${cardColor(card)}`}>{cardStr(card)}</span>
+            <div className="community-cards-6">
+              {[0, 1, 2, 3, 4].map(i => (
+                <div key={i} className={`card ${community[i] ? 'revealed' : 'empty'}`}>
+                  {community[i] ? (
+                    <span className={`card-content ${cardColor(community[i])}`}>{cardStr(community[i])}</span>
+                  ) : <span className="card-back">?</span>}
                 </div>
               ))}
             </div>
-            <div className="player-info">
-              <span className="player-name">
-                {mode === 'ai-vs-ai' ? `🤖 Player 1 (${AI_MODELS[selectedModel]?.name})` : (ai?.name || 'Your AI')}
-              </span>
-              <span className="player-chips">{playerChips} XLM</span>
-              <span className="agent-id">Agent #{agent1Id}</span>
+            <div className="game-status">
+              {isThinking && <span className="thinking-dot">●</span>}
+              {settling && <span className="tx-pending">⛓</span>}
+              {' '}{message}
             </div>
           </div>
-
-          <div className="game-message">
-            {isAIThinking && <span className="thinking-dot">●</span>}
-            {txPending && <span className="tx-pending">⛓</span>}
-            {' '}{message}
-          </div>
-
-          {!winner && phase !== 'idle' && !showdown && !isAIThinking && mode === 'player-vs-ai' && !txPending && (
-            <div className="actions">
-              <button className="action-btn fold" onClick={() => handlePlayerAction('fold')}>Fold</button>
-              <button className="action-btn call" onClick={() => handlePlayerAction('call')}>Call</button>
-              <button className="action-btn raise" onClick={() => handlePlayerAction('raise')}>Raise</button>
-            </div>
-          )}
-
-          {winner && (
-            <div className="result-overlay">
-              <div className={`result-card ${winner}`}>
-                <div className="result-icon">
-                  {winner === 'player' ? '🏆' : winner === 'ai' ? '💀' : '🤝'}
-                </div>
-                <h2>
-                  {mode === 'ai-vs-ai'
-                    ? (winner === 'player' ? 'PLAYER 1 WINS!' : winner === 'ai' ? 'PLAYER 2 WINS!' : 'SPLIT POT')
-                    : (winner === 'player' ? 'YOU WIN!' : winner === 'ai' ? 'DEFEAT' : 'SPLIT POT')
-                  }
-                </h2>
-                <p>{message}</p>
-                <div className="result-details">
-                  <span>Final Pot: {pot} XLM</span>
-                </div>
-                <button className="arena-btn" onClick={() => { setGameStarted(false); setWinner(null); setLogEntries([]); }}>
-                  Play Again
-                </button>
-              </div>
-            </div>
-          )}
         </div>
+        {phase === 'over' && (
+          <div className="arena-actions">
+            <button className="action-btn call" onClick={playAgain}>Play Again</button>
+          </div>
+        )}
       </div>
 
       <div className="log-panel">
-        <div className="log-panel-tabs">
-          <button className="log-tab active">Game Log</button>
-          <button className="log-tab" onClick={fetchTxHistory}>Chain TXs</button>
+        <div className="log-panel-header">
+          <span className="log-panel-title">Game Log</span>
+          <span className="log-panel-count">{logEntries.length}</span>
         </div>
         <div className="log-panel-body" ref={logRef}>
           {logEntries.length === 0 && (
             <div className="log-empty">No events yet — start a game to see the log.</div>
           )}
           {logEntries.map((entry, i) => (
-            <LogEntry key={i} entry={entry} />
+            <div key={i} className={`log-entry log-${entry.type}`}>
+              <span className="log-time">{new Date(entry.ts).toLocaleTimeString()}</span>
+              <span className={`log-badge log-badge-${entry.type}`}>{entry.icon}</span>
+              <div className="log-body">
+                <div className="log-label">{entry.label}</div>
+                <div className="log-action">{entry.action}</div>
+                {entry.detail && <div className="log-detail">{entry.detail}</div>}
+                {entry.timing != null && <div className="log-timing">{entry.timing}ms</div>}
+              </div>
+            </div>
           ))}
         </div>
-        <div className="tx-panel" ref={txRef}>
-          <div className="tx-panel-header">
-            <span className="tx-panel-title">Chain Transactions</span>
-            <span className="tx-panel-count">{txHistory.length}</span>
-          </div>
-          <div className="tx-panel-body">
-            {txHistory.length === 0 && (
-              <div className="log-empty">No on-chain transactions yet.</div>
-            )}
-            {txHistory.map((tx, i) => (
-              <TxEntry key={i} tx={tx} />
-            ))}
-          </div>
-        </div>
       </div>
-    </div>
-  );
-
-  return (
-    <div className="arena">
-      {!gameStarted ? lobby : table}
     </div>
   );
 }
