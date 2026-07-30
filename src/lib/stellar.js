@@ -175,41 +175,8 @@ export async function getAgentCount() {
 
 // ─── Game Functions ───
 
-export async function createGame(agentIds, buyIn) {
-  return invokeContractFreighter('create_game', [agentIds, buyIn]);
-}
-
-export async function placeBet(gameId, agentId, amount) {
-  return invokeContractFreighter('place_bet', [gameId, agentId, amount]);
-}
-
-export async function foldAgent(gameId, agentId) {
-  return invokeContractFreighter('fold', [gameId, agentId]);
-}
-
-export async function advancePhase(gameId) {
-  return invokeContractFreighter('advance_phase', [gameId]);
-}
-
-export async function distributePot(gameId, winnerId) {
-  return invokeContractFreighter('distribute_pot', [gameId, winnerId]);
-}
-
-export async function getGameState(gameId) {
-  const val = await simulateQuery('get_game_state', [gameId]);
-  if (!val) return null;
-  const s = val.struct();
-  if (!s) return null;
-  const keys = ['game_id', 'phase', 'players', 'active_mask', 'buy_in', 'pot', 'num_active', 'winner', 'has_winner'];
-  const fields = {};
-  let i = 0;
-  s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
-  return fields;
-}
-
-export async function getGameCount() {
-  const val = await simulateQuery('get_game_count', []);
-  return Number(val?.u64() ?? 0);
+export async function recordResult(agentId, delta, won) {
+  return invokeContractFreighter('record_result', [agentId, delta, won]);
 }
 
 // ─── Transaction History ───
