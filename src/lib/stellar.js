@@ -183,23 +183,6 @@ export async function recordResult(agentId, delta, won) {
 
 // ─── Transaction History ───
 
-export async function getTxCount() {
-  const val = await simulateQuery('get_tx_count', []);
-  return Number(val?.u64() ?? 0);
-}
-
-export async function getTx(txId) {
-  const val = await simulateQuery('get_tx', [txId]);
-  if (!val) return null;
-  const s = val.struct();
-  if (!s) return null;
-  const keys = ['tx_id', 'game_id', 'from_agent', 'to_agent', 'amount', 'tx_type', 'timestamp', 'description'];
-  const fields = {};
-  let i = 0;
-  s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
-  return fields;
-}
-
 // ─── Leaderboard ───
 
 export async function getLeaderboard(count = 10) {
@@ -222,19 +205,4 @@ export function getContractId() { return CONTRACT_ID; }
 export function getXlmTokenAddress() { return XLM_TOKEN; }
 export function getNetworkPassphrase() { return NETWORK_PASSPHRASE; }
 
-export const TX_TYPES = {
-  0: 'BET',
-  1: 'FOLD',
-  2: 'PAYOUT',
-  3: 'BUY-IN',
-  4: 'DEPOSIT',
-};
 
-export const PHASE_NAMES = {
-  0: 'PREFLOP',
-  1: 'FLOP',
-  2: 'TURN',
-  3: 'RIVER',
-  4: 'SHOWDOWN',
-  5: 'OVER',
-};
