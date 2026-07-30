@@ -101,6 +101,9 @@ async function simulateQuery(fnName, args) {
 
 function scvalMap(args) {
   return args.map(arg => {
+    if (Array.isArray(arg)) {
+      return StellarSdk.nativeToScVal(arg[0], { type: arg[1] });
+    }
     if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
       return StellarSdk.Address.fromString(arg).toScVal();
     }
@@ -151,7 +154,7 @@ export async function createAgent(name, model, initialBalance) {
 }
 
 export async function getAgent(agentId) {
-  const val = await simulateQuery('get_agent', [agentId]);
+  const val = await simulateQuery('get_agent', [[agentId, 'u32']]);
   if (!val) return null;
   const s = val.struct();
   if (!s) return null;
@@ -170,7 +173,11 @@ export async function getAgentCount() {
 // ─── Game Functions ───
 
 export async function recordResult(agentId, delta, won) {
-  return invokeContractFreighter('record_result', [agentId, delta, won]);
+  return invokeContractFreighter('record_result', [
+    [agentId, 'u32'],
+    [delta, 'i128'],
+    [won, 'bool'],
+  ]);
 }
 
 // ─── Transaction History ───
@@ -178,7 +185,7 @@ export async function recordResult(agentId, delta, won) {
 // ─── Leaderboard ───
 
 export async function getLeaderboard(count = 10) {
-  const val = await simulateQuery('get_leaderboard', [count]);
+  const val = await simulateQuery('get_leaderboard', [[count, 'u32']]);
   if (!val) return [];
   const vec = val.vec();
   if (!vec) return [];
