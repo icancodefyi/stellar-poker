@@ -150,7 +150,7 @@ export async function checkFreighter() {
 export async function createAgent(name, model, initialBalance) {
   const { address } = await getAddress();
   const result = await invokeContractFreighter('create_agent', [
-    StellarSdk.Address.fromString(address),
+    address,
     name,
     model,
     initialBalance,
