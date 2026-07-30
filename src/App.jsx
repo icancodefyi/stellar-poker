@@ -118,7 +118,23 @@ function App() {
         ) : page === 'create' ? (
           <StrategyBuilder onComplete={handleAiCreated} />
         ) : page === 'play' ? (
-          <Arena agents={aiAgents} wallet={wallet} />
+          aiAgents.length === 0 ? (
+            <div className="placeholder-page">
+              <div className="hero-suits">♠ ♥ ♦ ♣</div>
+              <h2>No AI Agents Yet</h2>
+              <p>Create an AI agent or run a quick demo to start playing.</p>
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
+                <button className="arena-btn" onClick={() => setPage('create')}>Create AI Agent</button>
+                <button className="arena-btn" onClick={handleDemoFill}>Run 6-Player Demo</button>
+              </div>
+            </div>
+          ) : (
+            <Arena agents={
+              aiAgents.length < 6
+                ? [...aiAgents, ...generateDemoAgents().slice(aiAgents.length)]
+                : aiAgents
+            } wallet={wallet} />
+          )
         ) : page === 'leaderboard' ? (
           <Leaderboard />
         ) : null}

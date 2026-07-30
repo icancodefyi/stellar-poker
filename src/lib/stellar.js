@@ -11,6 +11,7 @@ const server = new StellarSdk.rpc.Server(RPC_URL);
 async function invokeContractFreighter(fnName, args) {
   const { address: senderAddress } = await getAddress();
   const sourceAccount = await server.getAccount(senderAddress);
+  const contract = new StellarSdk.Contract(CONTRACT_ID);
 
   let txBuilder = new StellarSdk.TransactionBuilder(sourceAccount, {
     fee: StellarSdk.BASE_FEE,
