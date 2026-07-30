@@ -22,11 +22,11 @@ async function invokeContractFreighter(fnName, args) {
   const tx = txBuilder.setTimeout(300).build();
   let preparedTx = await server.prepareTransaction(tx);
 
-  const signedXDR = await signTransaction(preparedTx.toXDR(), {
+  const { signedTxXdr } = await signTransaction(preparedTx.toXDR(), {
     networkPassphrase: NETWORK_PASSPHRASE,
   });
 
-  const signedTx = StellarSdk.TransactionBuilder.fromXDR(signedXDR, NETWORK_PASSPHRASE);
+  const signedTx = StellarSdk.TransactionBuilder.fromXDR(signedTxXdr, NETWORK_PASSPHRASE);
   const result = await server.sendTransaction(signedTx);
 
   if (result.status === 'ERROR') {
