@@ -55,7 +55,7 @@ function App() {
         ) : page === 'play' ? (
           <AISpectate customAgents={createdAgents} wallet={wallet} />
         ) : page === 'multiplayer' ? (
-          <RoomLobby />
+          <RoomLobby createdAgents={createdAgents} />
         ) : page === 'create' ? (
           <StrategyBuilder onComplete={handleAiCreated} />
         ) : null}

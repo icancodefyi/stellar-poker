@@ -55,6 +55,42 @@
 .room-tab:hover { border-color: var(--gold-dim); color: var(--text); }
 .room-tab.active { border-color: var(--gold); background: rgba(212,168,67,0.12); color: var(--gold); }
 
+.ai-toggle-group { margin-bottom: 20px; text-align: left; }
+
+.ai-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+
+.ai-toggle input[type=checkbox] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.agent-select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(0,0,0,0.3);
+  color: var(--text-h);
+  font-size: 14px;
+  font-family: var(--font-display);
+  outline: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.agent-select:focus { border-color: var(--gold); }
+
 .room-hint { font-size: 13px; color: var(--text-dim); margin-bottom: 16px; }
 
 .room-input-group { margin-bottom: 20px; text-align: left; }

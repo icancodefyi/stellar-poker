@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { createAgent } from '../../lib/stellar';
 import { AI_MODELS } from '../../lib/aiConfig';
 import './StrategyBuilder.css';
@@ -274,7 +274,7 @@ export default function StrategyBuilder({ onComplete }) {
           <div className="success-icon">✅</div>
           <div className="success-text">Agent deployed to Stellar testnet!</div>
           <div className="tx-success">TX: {txHash.slice(0, 16)}...</div>
-          <button className="create-btn deploy-btn" onClick={() => onComplete?.({})}>
+          <button className="create-btn deploy-btn" onClick={() => onComplete?.()}>
             Play Now →
           </button>
         </div>

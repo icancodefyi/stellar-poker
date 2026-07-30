@@ -85,6 +85,7 @@ function sanitize(room, playerId) {
       hand: p.id === playerId ? p.hand : null,
       handCount: p.hand ? 2 : 0,
       isAI: p.isAI,
+      agentModel: p.agentModel,
     })),
     winner: room.winner,
     winnerName: room.winnerName,
@@ -340,7 +341,7 @@ wss.on('connection', (ws) => {
 
         const room = {
           id: roomId,
-          players: [{ ws, id, name: msg.playerName || 'Player', chips: INITIAL_CHIPS, bet: 0, hand: null, folded: false, allIn: false, isAI: false }],
+          players: [{ ws, id, name: msg.playerName || 'Player', chips: INITIAL_CHIPS, bet: 0, hand: null, folded: false, allIn: false, isAI: msg.isAI || false, agentModel: msg.agentModel || null }],
           phase: 'idle',
           deck: null,
           community: [],
@@ -368,7 +369,7 @@ wss.on('connection', (ws) => {
 
         const id = msg.playerId || genId();
         playerId = id;
-        room.players.push({ ws, id, name: msg.playerName || 'Player', chips: INITIAL_CHIPS, bet: 0, hand: null, folded: false, allIn: false, isAI: false });
+        room.players.push({ ws, id, name: msg.playerName || 'Player', chips: INITIAL_CHIPS, bet: 0, hand: null, folded: false, allIn: false, isAI: msg.isAI || false, agentModel: msg.agentModel || null });
         currentRoomId = msg.roomId;
         send(ws, { type: 'room_joined', roomId: msg.roomId, playerId: id, players: sanitize(room, id).players });
 
