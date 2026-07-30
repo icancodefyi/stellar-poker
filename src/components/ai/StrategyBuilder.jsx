@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createAgent } from '../../lib/stellar';
 import { AI_MODELS } from '../../lib/aiConfig';
 import './StrategyBuilder.css';
 
@@ -7,7 +8,7 @@ const ARCHETYPES = [
     id: 'shark',
     name: 'The Shark',
     icon: '🦈',
-    description: 'Aggressive and calculating. Bets big when strong, folds fast when weak.',
+    description: 'Aggressive and calculating. Bets big when strong. Folds fast when weak.',
     stats: { aggression: 80, bluff: 40, risk: 70, reading: 90 },
     color: '#3498db',
     model: 'llama',
@@ -25,7 +26,7 @@ const ARCHETYPES = [
     id: 'bluffer',
     name: 'The Bluffer',
     icon: '🎭',
-    description: 'Unpredictable and bold. Steals pots with nothing and keeps opponents guessing.',
+    description: 'Unpredictable. Steals pots with nothing and keeps opponents guessing.',
     stats: { aggression: 60, bluff: 90, risk: 80, reading: 40 },
     color: '#9b59b6',
     model: 'gemma',
@@ -34,7 +35,7 @@ const ARCHETYPES = [
     id: 'math',
     name: 'The Mathematician',
     icon: '🧮',
-    description: 'Calculates pot odds and expected value. Never makes emotional decisions.',
+    description: 'Calculates pot odds and EV. Never makes emotional decisions.',
     stats: { aggression: 50, bluff: 30, risk: 50, reading: 95 },
     color: '#1abc9c',
     model: 'gemma',
@@ -43,7 +44,7 @@ const ARCHETYPES = [
     id: 'maniac',
     name: 'The Maniac',
     icon: '🔥',
-    description: 'All-in or nothing. Chaotic energy that either wins huge or busts fast.',
+    description: 'All-in or nothing. Chaotic energy that wins huge or busts fast.',
     stats: { aggression: 95, bluff: 70, risk: 95, reading: 20 },
     color: '#e74c3c',
     model: 'llama',
@@ -73,6 +74,8 @@ export default function StrategyBuilder({ onComplete }) {
   const [stats, setStats] = useState({ aggression: 50, bluff: 50, risk: 50, reading: 50 });
   const [depositAmount, setDepositAmount] = useState(50);
   const [deploying, setDeploying] = useState(false);
+  const [deployError, setDeployError] = useState('');
+  const [txHash, setTxHash] = useState('');
 
   const handleSelect = (archetype) => {
     setSelected(archetype);
@@ -86,15 +89,23 @@ export default function StrategyBuilder({ onComplete }) {
   const handleDeploy = async () => {
     if (!aiName.trim() || !selected) return;
     setDeploying(true);
+    setDeployError('');
+    setTxHash('');
     try {
-      await onComplete({
+      const result = await createAgent(aiName.trim(), selected.model, depositAmount * 10000000);
+      setTxHash(result.hash);
+      onComplete({
         name: aiName.trim(),
         archetype: selected.id,
         archetypeName: selected.name,
         stats,
         model: selected.model,
         deposit: depositAmount,
+        txHash: result.hash,
+        agentId: result.agentId,
       });
+    } catch (err) {
+      setDeployError(err.message || 'Transaction failed');
     } finally {
       setDeploying(false);
     }
@@ -107,7 +118,6 @@ export default function StrategyBuilder({ onComplete }) {
           <h2>Name Your AI</h2>
           <p>Give your agent a name that strikes fear at the table</p>
         </div>
-
         <div className="name-input-group">
           <input
             type="text"
@@ -119,7 +129,6 @@ export default function StrategyBuilder({ onComplete }) {
           />
           <span className="char-count">{aiName.length}/20</span>
         </div>
-
         <button
           className="create-btn"
           disabled={!aiName.trim()}
@@ -139,7 +148,6 @@ export default function StrategyBuilder({ onComplete }) {
           <h2>Choose Strategy</h2>
           <p>Select an archetype and fine-tune your AI's playstyle</p>
         </div>
-
         <div className="archetype-grid">
           {ARCHETYPES.map((a) => (
             <button
@@ -154,7 +162,6 @@ export default function StrategyBuilder({ onComplete }) {
             </button>
           ))}
         </div>
-
         {selected && (
           <div className="stat-sliders">
             <h3>Fine-Tune Stats</h3>
@@ -175,7 +182,6 @@ export default function StrategyBuilder({ onComplete }) {
             ))}
           </div>
         )}
-
         <div className="deploy-summary">
           <div className="deploy-name">
             <span className="label">AI Agent</span>
@@ -194,13 +200,12 @@ export default function StrategyBuilder({ onComplete }) {
             </div>
           )}
         </div>
-
         <button
           className="create-btn deploy-btn"
           disabled={!selected}
           onClick={() => setStep(3)}
         >
-          Set Deposit →
+          Set Deposit
         </button>
       </div>
     );
@@ -261,12 +266,15 @@ export default function StrategyBuilder({ onComplete }) {
         </div>
       </div>
 
+      {deployError && <div className="deploy-error">{deployError}</div>}
+      {txHash && <div className="tx-success">TX: {txHash.slice(0, 16)}...</div>}
+
       <button
         className="create-btn deploy-btn"
         disabled={deploying || depositAmount < 10}
         onClick={handleDeploy}
       >
-        {deploying ? 'Deploying...' : 'Deploy to Arena'}
+        {deploying ? 'Deploying to Stellar...' : 'Deploy to Arena'}
       </button>
     </div>
   );
