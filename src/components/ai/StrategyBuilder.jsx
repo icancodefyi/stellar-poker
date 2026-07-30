@@ -268,15 +268,25 @@ export default function StrategyBuilder({ onComplete }) {
       </div>
 
       {deployError && <div className="deploy-error">{deployError}</div>}
-      {txHash && <div className="tx-success">TX: {txHash.slice(0, 16)}...</div>}
 
-      <button
-        className="create-btn deploy-btn"
-        disabled={deploying || depositAmount < 10}
-        onClick={handleDeploy}
-      >
-        {deploying ? 'Deploying to Stellar...' : 'Deploy to Arena'}
-      </button>
+      {txHash ? (
+        <div className="deploy-success">
+          <div className="success-icon">✅</div>
+          <div className="success-text">Agent deployed to Stellar testnet!</div>
+          <div className="tx-success">TX: {txHash.slice(0, 16)}...</div>
+          <button className="create-btn deploy-btn" onClick={() => onComplete?.({})}>
+            Play Now →
+          </button>
+        </div>
+      ) : (
+        <button
+          className="create-btn deploy-btn"
+          disabled={deploying || depositAmount < 10}
+          onClick={handleDeploy}
+        >
+          {deploying ? 'Deploying to Stellar...' : 'Deploy to Arena'}
+        </button>
+      )}
     </div>
   );
 }

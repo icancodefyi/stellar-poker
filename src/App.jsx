@@ -10,6 +10,7 @@ function App() {
   const [wallet, setWallet] = useState(null);
 
   const handleWalletReady = (w) => setWallet(w);
+  const handleAiCreated = () => setPage('play');
 
   return (
     <div className="app">
@@ -36,10 +37,13 @@ function App() {
               </p>
               <div className="hero-line"></div>
             </section>
+            <button className="hero-play-btn" onClick={() => setPage('play')}>
+              Play Now — No Wallet Needed
+            </button>
             <WalletConnect onConnected={handleWalletReady} />
           </>
         ) : page === 'create' ? (
-          <StrategyBuilder />
+          <StrategyBuilder onComplete={handleAiCreated} />
         ) : page === 'play' ? (
           <Arena wallet={wallet} />
         ) : null}

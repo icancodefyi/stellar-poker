@@ -122,6 +122,28 @@
   line-height: 1.6;
 }
 
+.hero-play-btn {
+  margin-top: 32px;
+  padding: 16px 40px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.25s;
+  border: none;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  background: linear-gradient(135deg, var(--gold), var(--gold-dim));
+  color: #070d07;
+  box-shadow: 0 4px 25px var(--gold-glow);
+  font-family: var(--font-display);
+}
+
+.hero-play-btn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 35px var(--gold-glow);
+}
+
 .hero-line {
   width: 80px;
   height: 2px;
