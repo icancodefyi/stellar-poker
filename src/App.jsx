@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import WalletConnect from './components/wallet/WalletConnect';
 import StrategyBuilder from './components/ai/StrategyBuilder';
 import Arena from './components/arena/Arena';
-import { getLeaderboard, getAgentCount } from './lib/stellar';
+import { getContractId, getLeaderboard } from './lib/stellar';
+import { generateDemoAgents } from './lib/pokerUtils';
 import { AI_MODELS } from './lib/aiConfig';
 import './App.css';
 
@@ -15,33 +16,14 @@ function Leaderboard() {
       try {
         const lb = await getLeaderboard(10);
         setAgents(lb);
-      } catch {
-        setAgents([]);
-      }
+      } catch { setAgents([]); }
       setLoading(false);
     };
     load();
   }, []);
 
-  if (loading) {
-    return (
-      <div className="placeholder-page">
-        <div className="hero-suits">♠ ♥ ♦ ♣</div>
-        <h2>Leaderboard</h2>
-        <p>Loading leaderboard from chain...</p>
-      </div>
-    );
-  }
-
-  if (agents.length === 0) {
-    return (
-      <div className="placeholder-page">
-        <div className="hero-suits">♠ ♥ ♦ ♣</div>
-        <h2>Leaderboard</h2>
-        <p>No agents created yet. Deploy your first AI to see it here.</p>
-      </div>
-    );
-  }
+  if (loading) return <div className="placeholder-page"><div className="hero-suits">♠ ♥ ♦ ♣</div><h2>Leaderboard</h2><p>Loading from chain...</p></div>;
+  if (agents.length === 0) return <div className="placeholder-page"><div className="hero-suits">♠ ♥ ♦ ♣</div><h2>Leaderboard</h2><p>No agents yet. Deploy an AI to see it here.</p></div>;
 
   return (
     <div className="leaderboard">
@@ -60,8 +42,7 @@ function Leaderboard() {
           <span className="lb-games">Games</span>
         </div>
         {agents.map((agent, i) => {
-          const modelKey = agent.model;
-          const model = AI_MODELS[modelKey];
+          const model = AI_MODELS[agent.model];
           return (
             <div key={agent.id} className={`lb-row ${i < 3 ? `lb-top-${i + 1}` : ''}`}>
               <span className="lb-rank">{i + 1}</span>
@@ -84,12 +65,20 @@ function Leaderboard() {
 function App() {
   const [page, setPage] = useState('home');
   const [wallet, setWallet] = useState(null);
-  const [aiAgent, setAiAgent] = useState(null);
+  const [aiAgents, setAiAgents] = useState([]);
+
 
   const handleWalletReady = (w) => setWallet(w);
+
   const handleAiCreated = (agent) => {
-    setAiAgent(agent);
-    setPage('arena');
+    setAiAgents(prev => [...prev, agent]);
+    setPage('play');
+  };
+
+  const handleDemoFill = () => {
+    const demos = generateDemoAgents();
+    setAiAgents(demos);
+    setPage('play');
   };
 
   return (
@@ -100,64 +89,43 @@ function App() {
           <span className="logo-text">AI POKER ARENA</span>
         </div>
         <nav className="nav">
-          <button
-            className={`nav-link ${page === 'home' ? 'active' : ''}`}
-            onClick={() => setPage('home')}
-          >
-            Lobby
-          </button>
-          <button
-            className={`nav-link ${page === 'create' ? 'active' : ''}`}
-            onClick={() => setPage('create')}
-          >
-            Create AI
-          </button>
-          <button
-            className={`nav-link ${page === 'arena' ? 'active' : ''}`}
-            onClick={() => setPage('arena')}
-          >
-            Arena
-          </button>
-          <button
-            className={`nav-link ${page === 'leaderboard' ? 'active' : ''}`}
-            onClick={() => setPage('leaderboard')}
-          >
-            Leaderboard
-          </button>
+          <button className={`nav-link ${page === 'home' ? 'active' : ''}`} onClick={() => setPage('home')}>Home</button>
+          <button className={`nav-link ${page === 'create' ? 'active' : ''}`} onClick={() => setPage('create')}>Create AI</button>
+          <button className={`nav-link ${page === 'play' ? 'active' : ''}`} onClick={() => setPage('play')}>Play</button>
+          <button className={`nav-link ${page === 'leaderboard' ? 'active' : ''}`} onClick={() => setPage('leaderboard')}>Leaderboard</button>
         </nav>
       </header>
 
       <main className="app-main">
-        {page === 'home' && (
+        {page === 'home' ? (
           <>
             <section className="hero">
               <div className="hero-suits">♠ ♥ ♦ ♣</div>
-              <h1>
-                Battle of the<br />
-                <span className="gold-text">AIs</span>
-              </h1>
+              <h1>6-Player<br /><span className="gold-text">AI Poker</span></h1>
               <p className="hero-subtitle">
-                Create your poker AI, train its strategy, and watch it battle for XLM in real-time.
+                6 AI agents battle for XLM in real-time. Powered by Soroban smart contracts and Groq AI.
               </p>
               <div className="hero-line"></div>
             </section>
             <WalletConnect onConnected={handleWalletReady} />
+
+            {aiAgents.length === 0 && (
+              <div className="quick-demo" onClick={handleDemoFill} style={{ marginTop: 24, textAlign: 'center', cursor: 'pointer', color: 'var(--gold-dim)', fontSize: 14 }}>
+                Or run a quick demo with 6 AI agents
+              </div>
+            )}
           </>
-        )}
-
-        {page === 'create' && (
+        ) : page === 'create' ? (
           <StrategyBuilder onComplete={handleAiCreated} />
-        )}
-
-        {page === 'arena' && (
-          <Arena ai={aiAgent} wallet={wallet} />
-        )}
-
-        {page === 'leaderboard' && <Leaderboard />}
+        ) : page === 'play' ? (
+          <Arena agents={aiAgents} wallet={wallet} />
+        ) : page === 'leaderboard' ? (
+          <Leaderboard />
+        ) : null}
       </main>
 
       <footer className="app-footer">
-        Built on Stellar Testnet
+        Built on Stellar Testnet · Contract: {getContractId().slice(0, 12)}...
       </footer>
     </div>
   );
