@@ -99,7 +99,7 @@ async function simulateQuery(fnName, args) {
   return result.result?.retval ?? null;
 }
 
-async function scvalMap(args) {
+function scvalMap(args) {
   return args.map(arg => {
     if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
       return StellarSdk.nativeToScVal(arg, { type: 'address' });
