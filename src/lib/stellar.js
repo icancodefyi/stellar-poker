@@ -1,15 +1,14 @@
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { getAddress, signTransaction } from '@stellar/freighter-api';
+import { getAddress, signTransaction, isConnected } from '@stellar/freighter-api';
 
-const RPC_URL = 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
-const CONTRACT_ID = 'CCR3ZJ57U4T3BHSXVKVBPSS4NHEEMMVIPV63KHNDCNSTLHP7X6KX6PHS';
-const XLM_TOKEN = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const RPC_URL = import.meta.env.VITE_STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org';
+const NETWORK_PASSPHRASE = import.meta.env.VITE_STELLAR_NETWORK || 'Test SDF Network ; September 2015';
+const CONTRACT_ID = import.meta.env.VITE_CONTRACT_ID || '';
+const XLM_TOKEN = import.meta.env.VITE_XLM_TOKEN || '';
 
 const server = new StellarSdk.rpc.Server(RPC_URL);
 
 async function invokeContractFreighter(fnName, args) {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
   const { address: senderAddress } = await getAddress();
   const sourceAccount = await server.getAccount(senderAddress);
 
@@ -27,6 +26,12 @@ async function invokeContractFreighter(fnName, args) {
     }
     if (typeof arg === 'string') {
       return StellarSdk.nativeToScVal(arg, { type: 'string' });
+    }
+    if (arg === null || arg === undefined) {
+      return StellarSdk.nativeToScVal(null, { type: 'i128' });
+    }
+    if (arg.address) {
+      return arg;
     }
     return arg;
   });
@@ -53,12 +58,13 @@ async function invokeContractFreighter(fnName, args) {
     if (txResult.status !== 'NOT_FOUND') break;
   }
 
-  return txResult;
+  return { ...txResult, hash: result.hash };
 }
 
 function parseScVal(val) {
   if (!val) return null;
   const name = val.switch().name;
+  if (name === 'void') return null;
   if (name === 'bool') return val.b();
   if (name === 'u32') return val.u32();
   if (name === 'i32') return val.i32();
@@ -70,14 +76,6 @@ function parseScVal(val) {
     return Number(BigInt(hi) * BigInt(2) ** BigInt(64) + BigInt(lo));
   }
   if (name === 'address') return StellarSdk.StrKey.encodeEd25519PublicKey(val.address().ed25519());
-  if (name === 'bytes') {
-    const b = val.bytes();
-    try {
-      return new TextDecoder().decode(b);
-    } catch {
-      return b.toString('base64');
-    }
-  }
   if (name === 'string') return val.string();
   if (name === 'symbol') return val.symbol();
   if (name === 'option') {
@@ -96,12 +94,54 @@ function parseScVal(val) {
     s.forEach((k, v) => { obj[parseScVal(k)] = parseScVal(v); });
     return obj;
   }
-  if (name === 'tuple') {
-    const t = val.tuple();
-    if (!t) return [];
-    return t.map(v => parseScVal(v));
+  if (name === 'map') {
+    const m = val.map();
+    if (!m) return {};
+    const obj = {};
+    m.forEach((k, v) => { obj[parseScVal(k)] = parseScVal(v); });
+    return obj;
   }
-  return val.toXDR().toString('base64');
+  return null;
+}
+
+async function simulateQuery(fnName, args) {
+  const contract = new StellarSdk.Contract(CONTRACT_ID);
+  const source = await server.getAccount('GBZXN7RPJVFV3Y4P7YFYNK5X5XQN4Q2OCV44P5PBYKXNI5CJ4CZH7JLM');
+  const tx = new StellarSdk.TransactionBuilder(source, { fee: '100', networkPassphrase: NETWORK_PASSPHRASE })
+    .addOperation(contract.call(fnName, ...args.map(arg => {
+      if (typeof arg === 'string' && arg.length === 56 && arg.startsWith('G')) {
+        return StellarSdk.Address.fromString(arg);
+      }
+      if (typeof arg === 'number' || arg === 'bigint') {
+        return StellarSdk.nativeToScVal(arg, { type: 'i128' });
+      }
+      if (typeof arg === 'string') {
+        return StellarSdk.nativeToScVal(arg, { type: 'string' });
+      }
+      if (typeof arg === 'object' && arg !== null) {
+        return arg;
+      }
+      return arg;
+    })))
+    .setTimeout(30)
+    .build();
+
+  const result = await server.simulateTransaction(tx);
+  if (result.error) throw new Error(result.error);
+  return result.result?.retval ?? null;
+}
+
+// ─── Wallet ───
+
+export async function checkFreighter() {
+  try {
+    const { isConnected: connected } = await isConnected();
+    if (!connected) return { connected: false };
+    const { address } = await getAddress();
+    return { connected: true, address };
+  } catch {
+    return { connected: false };
+  }
 }
 
 // ─── Agent Functions ───
@@ -109,7 +149,7 @@ function parseScVal(val) {
 export async function createAgent(name, model, initialBalance) {
   const { address } = await getAddress();
   return invokeContractFreighter('create_agent', [
-    address,
+    StellarSdk.Address.fromString(address),
     name,
     model,
     initialBalance,
@@ -117,54 +157,26 @@ export async function createAgent(name, model, initialBalance) {
 }
 
 export async function getAgent(agentId) {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_agent', StellarSdk.nativeToScVal(agentId, { type: 'u32' })))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  if (!result.result?.retval) return null;
-
-  const s = result.result.retval.struct();
+  const val = await simulateQuery('get_agent', [agentId]);
+  if (!val) return null;
+  const s = val.struct();
   if (!s) return null;
-
   const fields = {};
   const keys = ['id', 'name', 'model', 'balance', 'wins', 'losses', 'games', 'owner'];
   let i = 0;
-  s.forEach((_k, v) => {
-    fields[keys[i]] = parseScVal(v);
-    i++;
-  });
-
+  s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
   return fields;
 }
 
 export async function getAgentCount() {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_agent_count'))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  return result.result?.retval?.u32() ?? 0;
+  const val = await simulateQuery('get_agent_count', []);
+  return val?.u32() ?? 0;
 }
 
 // ─── Game Functions ───
 
-export async function createGame(agent1Id, agent2Id, buyIn) {
-  return invokeContractFreighter('create_game', [agent1Id, agent2Id, buyIn]);
+export async function createGame(agentIds, buyIn) {
+  return invokeContractFreighter('create_game', [agentIds, buyIn]);
 }
 
 export async function placeBet(gameId, agentId, amount) {
@@ -184,126 +196,62 @@ export async function distributePot(gameId, winnerId) {
 }
 
 export async function getGameState(gameId) {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_game_state', StellarSdk.nativeToScVal(gameId, { type: 'u64' })))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  if (!result.result?.retval) return null;
-
-  const s = result.result.retval.struct();
+  const val = await simulateQuery('get_game_state', [gameId]);
+  if (!val) return null;
+  const s = val.struct();
   if (!s) return null;
-
-  const keys = ['game_id', 'phase', 'player1', 'player2', 'buy_in', 'pot', 'p1_bet', 'p2_bet', 'turn', 'winner', 'has_winner'];
+  const keys = ['game_id', 'phase', 'players', 'active_mask', 'buy_in', 'pot', 'num_active', 'winner', 'has_winner'];
   const fields = {};
   let i = 0;
-  s.forEach((_k, v) => {
-    fields[keys[i]] = parseScVal(v);
-    i++;
-  });
-
+  s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
   return fields;
+}
+
+export async function getGameCount() {
+  const val = await simulateQuery('get_game_count', []);
+  return Number(val?.u64() ?? 0);
 }
 
 // ─── Transaction History ───
 
 export async function getTxCount() {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_tx_count'))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  return result.result?.retval?.u64?.() ?? 0;
+  const val = await simulateQuery('get_tx_count', []);
+  return Number(val?.u64() ?? 0);
 }
 
 export async function getTx(txId) {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_tx', StellarSdk.nativeToScVal(txId, { type: 'u64' })))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  if (!result.result?.retval) return null;
-
-  const s = result.result.retval.struct();
+  const val = await simulateQuery('get_tx', [txId]);
+  if (!val) return null;
+  const s = val.struct();
   if (!s) return null;
-
   const keys = ['tx_id', 'game_id', 'from_agent', 'to_agent', 'amount', 'tx_type', 'timestamp', 'description'];
   const fields = {};
   let i = 0;
-  s.forEach((_k, v) => {
-    fields[keys[i]] = parseScVal(v);
-    i++;
-  });
-
+  s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
   return fields;
 }
 
 // ─── Leaderboard ───
 
 export async function getLeaderboard(count = 10) {
-  const contract = new StellarSdk.Contract(CONTRACT_ID);
-  const result = await server.simulateTransaction(
-    new StellarSdk.TransactionBuilder(
-      await server.getAccount('GAAAAAAAAGAAAAAAAABAAAAAAAAAAAAAAAABAAAAAAA'),
-      { fee: '100', networkPassphrase: NETWORK_PASSPHRASE }
-    )
-      .addOperation(contract.call('get_leaderboard', StellarSdk.nativeToScVal(count, { type: 'u32' })))
-      .setTimeout(30)
-      .build()
-  );
-
-  if (result.error) throw new Error(result.error);
-  if (!result.result?.retval) return [];
-
-  const vec = result.result.retval.vec();
+  const val = await simulateQuery('get_leaderboard', [count]);
+  if (!val) return [];
+  const vec = val.vec();
   if (!vec) return [];
-
   return vec.map(item => {
     const s = item.struct();
     if (!s) return null;
     const keys = ['id', 'name', 'model', 'balance', 'wins', 'losses', 'games', 'owner'];
     const fields = {};
     let i = 0;
-    s.forEach((_k, v) => {
-      fields[keys[i]] = parseScVal(v);
-      i++;
-    });
+    s.forEach((_k, v) => { fields[keys[i]] = parseScVal(v); i++; });
     return fields;
   }).filter(Boolean);
 }
 
-export function getContractId() {
-  return CONTRACT_ID;
-}
-
-export function getXlmTokenAddress() {
-  return XLM_TOKEN;
-}
-
-export function getNetworkPassphrase() {
-  return NETWORK_PASSPHRASE;
-}
+export function getContractId() { return CONTRACT_ID; }
+export function getXlmTokenAddress() { return XLM_TOKEN; }
+export function getNetworkPassphrase() { return NETWORK_PASSPHRASE; }
 
 export const TX_TYPES = {
   0: 'BET',
@@ -311,4 +259,13 @@ export const TX_TYPES = {
   2: 'PAYOUT',
   3: 'BUY-IN',
   4: 'DEPOSIT',
+};
+
+export const PHASE_NAMES = {
+  0: 'PREFLOP',
+  1: 'FLOP',
+  2: 'TURN',
+  3: 'RIVER',
+  4: 'SHOWDOWN',
+  5: 'OVER',
 };
